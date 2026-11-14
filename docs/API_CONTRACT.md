@@ -1874,3 +1874,7 @@ Bu Value girişinde kaynak Err dalı yoktur: fit reddi fit_notes, geçersiz
 contour/surface valid/note ile döner. Parametre eklenmesi katalog sahipliğini
 hosta verir; affine hesap sırası aynıdır. Uyumluluk hostu bilinmeyen/boyut
 hatalarında özgün katalog metnini Error Display olarak iletmelidir.
+
+## Stage 5a: independent provider metadata
+
+`carbonplot_abi_version() -> int` returns **1**; `carbonplot_version() -> str` returns the crate version; `carbonplot_capabilities() -> list[str]` advertises exactly the nine existing callable capabilities. These three metadata functions extend module introspection only. Python methods, JSON and numerical behavior are unchanged. Datenburg ABI 11 is not claimed. The Windows release uses PyO3 `abi3-py310` and links `python3.dll`; `scripts/package_py.py --output <directory>` builds a cp310-abi3-win_amd64 wheel plus a SHA-256 manifest and the identical neutral publication source. Cross-interpreter runtime verification remains a downstream Sandbox gate.
