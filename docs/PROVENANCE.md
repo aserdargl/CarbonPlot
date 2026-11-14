@@ -1,7 +1,7 @@
 # Kaynak izi — 14 Kasım 2026
 
-SHA-256 dosyanın ham byte dizisine aittir. Kaynaklar yalnız okundu; kaynak uygulama, build veya test çalıştırılmadı.
-Fixture yeniden üretilmedi. Aşağıdaki kaynak hash’leri sözleşmenin statik dayanaklarıdır; bu dosyalar projeye kopyalanmadı.
+SHA-256 dosyanın ham byte dizisine aittir. Kaynaklar yalnız okundu; Datenburg altında uygulama, build veya test çalıştırılmadı. CarbonPlot doğrulaması STAGE2_VALIDATION.md içindedir.
+Fixture yeniden üretilmedi. Aşağıdaki kaynak hash’leri sözleşmenin statik dayanaklarıdır; Aşama 2 kopyaları ayrıca belirtilir, diğer dosyalar statik referanstır.
 
 | Kaynak (mutlak yol) | SHA-256 | CarbonPlot kopyası |
 |---|---|---|
@@ -23,8 +23,8 @@ Fixture yeniden üretilmedi. Aşağıdaki kaynak hash’leri sözleşmenin stati
 | `D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_layout.rs` | `1371d783abdd235b11bbfac147aa8d9be01511e73b42c1a75e2f270818d06e35` | Yok; statik referans |
 | `D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_workbook.rs` | `5cd0d3f15faa284a5064593a5dec86844ca74ff09bfbb2dcee8a58234de76af6` | Yok; statik referans |
 | `D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_transport.rs` | `d62ef65d551f0a5fb6c221efa8d6ecfd63d3c278bce4675ce4f6246bbca46037` | Yok; statik referans |
-| `D:/MySoftware/Datenburg/rust/datenburg_accel/src/accurate_numeric.rs` | `95da3eef1f9afeefc5879860d9184759ca3e253042f83469ca90c32fc51e2812` | Yok; statik referans |
-| `D:/MySoftware/Datenburg/rust/datenburg_accel/src/plot_distribution.rs` | `219488d61bf9718ba95a1a2b3f3529d2f309c7bb1517663065aa6478fce7fce3` | Yok; statik referans |
+| `D:/MySoftware/Datenburg/rust/datenburg_accel/src/accurate_numeric.rs` | `95da3eef1f9afeefc5879860d9184759ca3e253042f83469ca90c32fc51e2812` | core numeric.rs ve equivalence original_numeric.rs; 8–64 |
+| `D:/MySoftware/Datenburg/rust/datenburg_accel/src/plot_distribution.rs` | `219488d61bf9718ba95a1a2b3f3529d2f309c7bb1517663065aa6478fce7fce3` | core distribution.rs ve equivalence original_distribution.rs; 5–203; testler aşağıda |
 | `D:/MySoftware/Datenburg/rust/datenburg_accel/src/plot_publication_profile.rs` | `e48c71e3c0866239bb73eda1ddf2fa73b218bd4bfb9814ce0fa56bdbf41b66cb` | Yok; statik referans |
 | `D:/MySoftware/Datenburg/rust/datenburg_accel/src/parallel.rs` | `dc7196b2dc066cd5521120362b2761265db448dcae4e45fbc239368c2e01b5d3` | Yok; statik referans |
 | `D:/MySoftware/Datenburg/rust/datenburg_accel/src/graphcalc_worksheet/units.rs` | `03ef48dd36549962ebb9121b47b0f8ed48f0215c78b386f7a420b91abc6aeb68` | Yok; statik referans |
@@ -44,3 +44,19 @@ Fixture yeniden üretilmedi. Aşağıdaki kaynak hash’leri sözleşmenin stati
 | `D:/MySoftware/Datenburg/tests/test_carbon_plot_dense_markers.py` | `72699941714c8c6b52b58f01f37b31a9b68fa0ec7e6ff4b8e539494fb654d659` | Yok; statik referans |
 | `D:/MySoftware/Datenburg/tests/test_carbon_standalone_navigation.py` | `3f23c2b15915d87e232d60d938a981f7f7a6481e4d1237a19721395da1898540` | Yok; statik referans |
 | `D:/MySoftware/Datenburg/native/rust_acceleration_contract.py` | `870a94e3b8b474adec26a567513f717ddf16e71b5427910e2822fe59289fef19` | Yok; statik referans |
+
+## Aşama 2 kopya aralıkları ve uyarlamalar
+
+Kaynak kök `D:/MySoftware/Datenburg/rust/datenburg_accel/src/`.
+Satırlar 1 tabanlı ve uçlar dahildir. Hash dosyanın tamamının ham byte SHA-256'sıdır; gövdeler kaynak satırlarıyla metin eşitliğinde kopyalandı (dosya satır sonları LF).
+
+| Kaynak | Satırlar | Tam kaynak SHA-256 | Hedef / işlem |
+|---|---|---|---|
+| accurate_numeric.rs | 8–64 | `95da3eef1f9afeefc5879860d9184759ca3e253042f83469ca90c32fc51e2812` | crates/carbonplot-core/src/numeric.rs ve tools/equivalence/src/original_numeric.rs; üç fonksiyonun gövdeleri birebir |
+| accurate_numeric.rs | 286–307 | `95da3eef1f9afeefc5879860d9184759ca3e253042f83469ca90c32fc51e2812` | numeric.rs source_tests: finite_scale_and_cancellation testinin mean/lerp beklentileri; kapsam dışı trapezoid beklentileri ve decimal_locale_and_ambiguity testi alınmadı |
+| plot_distribution.rs | 5–203 | `219488d61bf9718ba95a1a2b3f3529d2f309c7bb1517663065aa6478fce7fce3` | crates/carbonplot-core/src/distribution.rs: sabitler, Distribution, percentile, statistics, segment, box/violin/KDE, geometry_json; tools/equivalence/src/original_distribution.rs bu aralığın birebir kopyası |
+| plot_distribution.rs | 246–271 | `219488d61bf9718ba95a1a2b3f3529d2f309c7bb1517663065aa6478fce7fce3` | distribution.rs içindeki iki kaynak testi ve test modülü birebir |
+
+Production distribution sınır farkları: iki `pub(crate)` → `pub`; geometry_json dönüşü `Result<serde_json::Value, String>` → `Result<serde_json::Value, crate::Error>`. Gövdedeki mevcut `map_err(str::to_string)?` korunur; Error::from(String) metni Distribution varyantına taşır. Oracle'da bu değişiklikler yoktur. Diğer hesap metninde fark yoktur.
+
+units.rs, executor.rs, error.rs yeni sınır kodudur; Datenburg kaynağı kopyası değildir. parallel.rs yalnız tasarım referansı olarak okundu. Ek edge testleri ve karşılaştırma probe/RNG kodu yeni yazıldı. Kaynak/fixture hash ve dilim doğrulaması: `python tools/equivalence/verify_sources.py`.

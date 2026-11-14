@@ -1622,9 +1622,23 @@ Layout yeni panel limiti 8; rows/columns 1..8. Restore doğrulamadan sonra atar.
 
 `#[pyclass(frozen,module="datenburg_accel")]`; Layout native_points çıktısında lazy sequence. `__len__ -> usize`; `__getitem__(index veya slice) -> Python nokta veya liste`. Negatif indeks ve slice protokolü Python adaptöründe; sınır dışı indeks IndexError. Owned kaynak lifetime/kimlik ve tam çözünürlük korunur; ayrı add_class/capability kaydı yoktur.
 
+## Aşama 2: uygulanmış sınır yüzeyi
+
+Yukarıdaki Aşama 1 host/Python sözleşmesi değişmez. Hedef saf API taslağındaki birim ve havuz sınırının bu aşamada gerçekleşen bölümü:
+
+- `numeric::{compensated, mean, lerp}` orijinal Iterator imzalarını korur.
+- `distribution::percentile(&[f64], f64) -> f64` sıralı ve boş olmayan dilim ister; boş dilim kaynak gibi panic üretir. `geometry_json(&[f64], bool, usize) -> Result<serde_json::Value, Error>` nonfinite gözlemleri dışlar, geometri ve gap null'larını korur; KDE 100 nokta.
+- `units::UnitResolver: Send + Sync` içindeki `temperature_affine(&self, &str) -> Result<KelvinAffine, Error>` hostun alias/boyut kontrolü sınırıdır. Bilinmeyen birim veya başka boyut açık hatadır. `KelvinAffine::new(scale, offset)` geçerliliği denetler, `to_kelvin` affine dönüşümü uygular; core katalog içermez.
+- `executor::Executor::{new(workers), with_available_workers(), from_pool(Arc<rayon::ThreadPool>)}` ortak Result döndürür; havuz en çok 8 worker. `install` generic operasyon, `worker_count` etkin sayı, `pool` paylaşılan handle sunar. Sıralı reduction semantiğini korumak çağıran kernel'in sorumluluğudur.
+- Ortak `Error` std::error::Error/Display uygular; birim, affine, worker sayısı, havuz kuruluşu ve distribution hatalarını ayırır. Distribution hata metni kaynakla aynıdır.
+
+LayoutCore, Scene3D, WorkbookCore ve Services bu aşamada uygulanmadı. `forbid(unsafe_code)` etkin; Python/NumPy/Qt/windows bağımlılığı yoktur.
+
 ## Hedef saf Rust API (derlenmeyen taslak)
 
-Bu bölüm sonraki aşama tasarımıdır; mevcut API/JSON adlarını değiştirmez. Buradaki tipler henüz tanımlı değildir ve boş lib içine eklenmez.
+Aşama 2'de gerçekleşen sınırlar yukarıda belgelenmiştir; bu genel taslağın kalan türleri henüz uygulanmadı.
+
+Bu bölüm genel hedef tasarımıdır; mevcut API/JSON adlarını değiştirmez. Yukarıdaki uygulanmış sınırlar dışındaki türler henüz tanımlı değildir; aşağıdaki blok derlenebilir API ilanı değildir.
 
 ```rust,ignore
 pub fn analyze(request: AnalyzeRequest) -> Result<AnalyzeResponse, Error>;

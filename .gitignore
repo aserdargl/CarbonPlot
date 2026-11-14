@@ -4,3 +4,5 @@
 /task*.txt
 /task*_last.txt
 /.stage1_generate.py
+
+/tools/equivalence/target/
