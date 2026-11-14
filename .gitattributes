@@ -1,0 +1,2 @@
+# Dondurulmuş oracle byte'ları checkout/commit sırasında normalize edilmez.
+/fixtures/carbon_plot_3d_raster_golden.json -text

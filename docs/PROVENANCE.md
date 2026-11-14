@@ -1,0 +1,46 @@
+# Kaynak izi — 14 Kasım 2026
+
+SHA-256 dosyanın ham byte dizisine aittir. Kaynaklar yalnız okundu; kaynak uygulama, build veya test çalıştırılmadı.
+Fixture yeniden üretilmedi. Aşağıdaki kaynak hash’leri sözleşmenin statik dayanaklarıdır; bu dosyalar projeye kopyalanmadı.
+
+| Kaynak (mutlak yol) | SHA-256 | CarbonPlot kopyası |
+|---|---|---|
+| `D:/MySoftware/Datenburg/tests/data/carbon_plot_3d_raster_golden.json` | `4881835369a9dec72998ed4af3a2b365414dbbca2fc7197fe763cee503b9b943` | `fixtures/carbon_plot_3d_raster_golden.json` (kaynakla byte eşit) |
+| `D:/MySoftware/Datenburg/rust/datenburg_accel/src/lib.rs` | `ff0225da4ff5dbfa13416634287194193a3dadd6aba5a1167ad11152b8ddf2f2` | Yok; statik referans |
+| `D:/MySoftware/Datenburg/rust/datenburg_accel/src/metadata.rs` | `d010ec85084b69a11c771c0f0d201101e091d381dd06c1d4a1bb9b02b5401c9d` | Yok; statik referans |
+| `D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot.rs` | `c568bc6f3139ab5526a594f1e7abd752ab2e2b648814d2aa5e5fd1b9d977afd2` | Yok; statik referans |
+| `D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_axes.rs` | `fa7da28aa8fd35298e3da67e690b350581e8f65b5e9b26c299205d3df3a222b6` | Yok; statik referans |
+| `D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_coordinates.rs` | `2f8cd6847e47904caae98bcf4f781b042e038797a885c3797b46b77ecf206ebe` | Yok; statik referans |
+| `D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_labels.rs` | `283a777d3106a3f912d000e08beae04c4684d69bf2aac3cf74377800d1be1e6f` | Yok; statik referans |
+| `D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_main.rs` | `46695c4469d545fd554725854c8cb4f5db96dcf462dafd694794864f5c4dedbf` | Yok; statik referans |
+| `D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_science.rs` | `3ab4066f2e10435f58d1631a4b9c16a4bfa586a62c62ef9602ad379e6d97ddbe` | Yok; statik referans |
+| `D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_picking.rs` | `b9500fc743191c6670ee1c273cf73fd5c7271afd87a1d654092f0477e1046f8d` | Yok; statik referans |
+| `D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_navigation.rs` | `a2aa95e855187f290d0a5f16aaeab868bf1ca120f2c9f917e06690ce3f3a2c72` | Yok; statik referans |
+| `D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_navigation_tests.rs` | `c39564937cb49131e4ac616ec637461036576b840058317ce18bae50d953dbf9` | Yok; statik referans |
+| `D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_3d.rs` | `1c2afd39ec45302f2afd3b32a011c7d57a809fe441df4235bf7f8291b0c7bb96` | Yok; statik referans |
+| `D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_gpu3d.rs` | `7efa13f0aea8bb488290ed8df603f2c08d342a1f5bf15fe72c06f82328d9abcc` | Yok; statik referans |
+| `D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_paint.rs` | `5ea3bb9cf0628819f64cd332a55a64646b4b41c6a742295b0acd5d9012461b2d` | Yok; statik referans |
+| `D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_layout.rs` | `1371d783abdd235b11bbfac147aa8d9be01511e73b42c1a75e2f270818d06e35` | Yok; statik referans |
+| `D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_workbook.rs` | `5cd0d3f15faa284a5064593a5dec86844ca74ff09bfbb2dcee8a58234de76af6` | Yok; statik referans |
+| `D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_transport.rs` | `d62ef65d551f0a5fb6c221efa8d6ecfd63d3c278bce4675ce4f6246bbca46037` | Yok; statik referans |
+| `D:/MySoftware/Datenburg/rust/datenburg_accel/src/accurate_numeric.rs` | `95da3eef1f9afeefc5879860d9184759ca3e253042f83469ca90c32fc51e2812` | Yok; statik referans |
+| `D:/MySoftware/Datenburg/rust/datenburg_accel/src/plot_distribution.rs` | `219488d61bf9718ba95a1a2b3f3529d2f309c7bb1517663065aa6478fce7fce3` | Yok; statik referans |
+| `D:/MySoftware/Datenburg/rust/datenburg_accel/src/plot_publication_profile.rs` | `e48c71e3c0866239bb73eda1ddf2fa73b218bd4bfb9814ce0fa56bdbf41b66cb` | Yok; statik referans |
+| `D:/MySoftware/Datenburg/rust/datenburg_accel/src/parallel.rs` | `dc7196b2dc066cd5521120362b2761265db448dcae4e45fbc239368c2e01b5d3` | Yok; statik referans |
+| `D:/MySoftware/Datenburg/rust/datenburg_accel/src/graphcalc_worksheet/units.rs` | `03ef48dd36549962ebb9121b47b0f8ed48f0215c78b386f7a420b91abc6aeb68` | Yok; statik referans |
+| `D:/MySoftware/Datenburg/tests/test_carbon_plot_picking.py` | `1e21587b828c9f50ed2bde9a18545c2136abdbd8c496a34fa39596220cc67c37` | Yok; statik referans |
+| `D:/MySoftware/Datenburg/tests/test_carbon_plot_3d_retention.py` | `d98433c2fbc557e1007271f5eb402323d0b2ae61ad784e039a47ae6dbbfc2279` | Yok; statik referans |
+| `D:/MySoftware/Datenburg/tests/test_carbon_gpu3d_payload.py` | `e71667038aed336690d54569d82936f29878dbd8901385db2a73a8fe127deba4` | Yok; statik referans |
+| `D:/MySoftware/Datenburg/tests/test_carbon_plot_3d_raster_golden.py` | `f38d0865ef387c7775ec08806dabb9c00f59c19e6e6ef164dea2573de4d87981` | Yok; statik referans |
+| `D:/MySoftware/Datenburg/tests/test_carbon_heatmap_native_colors.py` | `077ca8a39c4667344cfaeba644a9dbee97967f44b81ac0fad7818a5c25932f85` | Yok; statik referans |
+| `D:/MySoftware/Datenburg/tests/test_carbon_heatmap_index.py` | `3c4aba466f03ca3be64e72ebbe0b002b0427c61dd95b275aca0daf4c08c164a1` | Yok; statik referans |
+| `D:/MySoftware/Datenburg/tests/test_carbon_plot_all_types.py` | `f46ddf5344a6da03caa01d96ba6a66013446e4ecb62cede934305da8c25fde13` | Yok; statik referans |
+| `D:/MySoftware/Datenburg/tests/test_carbon_plot_science.py` | `1c76b399bb1ca45a6662c7140fafc870f80ca32508fbbbb8874f87b7b9f9c0f5` | Yok; statik referans |
+| `D:/MySoftware/Datenburg/tests/test_carbon_plot_overlays.py` | `cafa73ee15f80516573e169cfea7e947854ccb1aab5a64043cb5dfbb9cf82e4e` | Yok; statik referans |
+| `D:/MySoftware/Datenburg/tests/test_carbon_plot_stability.py` | `b37ef79b63cde5a7e2c2ec038569d37be0e24194494183dbc1694c154841ab4d` | Yok; statik referans |
+| `D:/MySoftware/Datenburg/tests/test_carbon_plot_3d.py` | `7ec4cd00931fcd1b83bcc14abf1ceee193415b34d0881af006c55f68282fb181` | Yok; statik referans |
+| `D:/MySoftware/Datenburg/tests/test_carbon_plot_native_transport.py` | `ffded4761119ef3deb94a275462547faa03ba3bb4fee2fad91f948910fd3a522` | Yok; statik referans |
+| `D:/MySoftware/Datenburg/tests/test_carbon_plot_render_parity.py` | `50cd51d54081d9235f4e597f6cb993260d09eb5babf227547930ce4c3fdedef3` | Yok; statik referans |
+| `D:/MySoftware/Datenburg/tests/test_carbon_plot_dense_markers.py` | `72699941714c8c6b52b58f01f37b31a9b68fa0ec7e6ff4b8e539494fb654d659` | Yok; statik referans |
+| `D:/MySoftware/Datenburg/tests/test_carbon_standalone_navigation.py` | `3f23c2b15915d87e232d60d938a981f7f7a6481e4d1237a19721395da1898540` | Yok; statik referans |
+| `D:/MySoftware/Datenburg/native/rust_acceleration_contract.py` | `870a94e3b8b474adec26a567513f717ddf16e71b5427910e2822fe59289fef19` | Yok; statik referans |

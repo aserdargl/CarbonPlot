@@ -1,0 +1,6 @@
+/target/
+/task*.err
+/task*.log
+/task*.txt
+/task*_last.txt
+/.stage1_generate.py

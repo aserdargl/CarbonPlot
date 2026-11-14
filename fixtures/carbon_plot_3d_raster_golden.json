@@ -1,0 +1,15 @@
+{
+ "_note": "SHA-256 of CarbonPlotScene3D.raster_frame() RGBA at 760x500, produced by the extension built BEFORE the banded rasterizer (2026-11-14). Do not regenerate to make a change pass.",
+ "cases": {
+  "120-smooth-surface": "99648fecb1b3ca62fabb298dfbda1172d23cae9258135abe8a710ad11bb65663",
+  "120-smooth-surface_wire": "b6e03ae1f8694242c3eab9cb5522bf9114939c6db53d666c8b843caf7d88be71",
+  "120-smooth-line_points": "3493f70eb09a3a3c212343e5e57f0ffb0105812c394eddb179d00803fce50965",
+  "120-smooth-points": "3493f70eb09a3a3c212343e5e57f0ffb0105812c394eddb179d00803fce50965",
+  "120-smooth-hidden_line": "9a6d709aa0c76f1f31aaf4e9f4987cc271e1604f4e8a9885d86f8da96eb31da0",
+  "300-steep-surface": "a35a9c0bb0e178f096fdbcb4bd21126e318c8e0ed319e405adfe7893274eca44",
+  "300-steep-surface_wire": "38062eb84673ac6edba3b387a1fa341b9ab4afcb3c84ce686bd6f021a0d6c2c7",
+  "300-steep-line_points": "5a48a46303ba5af09fcbfed79887829d2ad7b704e3ce6449872998ca84b3cc9c",
+  "300-steep-points": "b5e84387ce83088bf78f904927e568b3b81f1d7b366c96657c51d980647eef23",
+  "300-steep-hidden_line": "25e61b2f28b952a7aa43140921493fe62be3454bdc1191629e38aef4059a1a87"
+ }
+}

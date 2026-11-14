@@ -1,0 +1,7 @@
+# Aşama 2+ yer tutucusu; workspace üyesi değildir, henüz target içermez.
+# PyO3 bağımlılığı ve Python adaptörü sonraki aşamada eklenecektir.
+[package]
+name = "carbonplot-py"
+version = "0.1.0"
+edition = "2021"
+publish = false
