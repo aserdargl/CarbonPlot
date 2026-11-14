@@ -72,6 +72,33 @@ Test dosyaları `tests/` altındadır. Uzun vaka adları kaynak fonksiyon adlar�
 
 ## Sınırlar ve açık aktarım işleri
 
+### Aşama 4b aktarım durumu
+
+- Aşama 3a'nın aşağıdaki **ertelendi** kayıtları artık tarihsel kayıttır:
+  encode_path/QDataStream, marker_picture/QPIC, path/typed_path/
+  clipped_typed_path/tiles girişlerinin tamamı `carbonplot-qt-codec` içindedir.
+  Core nötr eleman ve noktaları sağlar; Qt/PyO3 dependency'si eklenmedi.
+- `main_plot_path`, `main_plot_tiles`, `main_plot_marker_picture` Python'a
+  eklendi. `main_plot_markers`/`main_plot_marker_stamp` zaten Aşama 4a'daydı;
+  kaynak davranışları yeniden karşılaştırıldı. Bu ailede eksik metot yoktur.
+- `tests_py/test_qt_codec.py`: native_transport 184–211 Qt byte decode/gap/
+  duplicate/source tie; 282–287 nonmonotonic stream; 321–326 unknown QPIC;
+  dense_markers 46–89'un native threshold/full marker/stamp/million sonuçları;
+  render_parity 15–29/49–53 full source pick, 129–139 dense tile vertex/gap ve
+  234–256 seed92 fractional QPIC girdileri taşındı. Saf stamp kaynak Rust
+  unit testi zaten core'dadır. Satır/hash ayrıntısı PROVENANCE.md'dedir.
+- **Datenburg'da kalan host oracle'ları:** native_transport 122–158 Qt QRectF
+  label oracle (saf hesap önceden core'da); render_parity QImage pixel equality,
+  font/DPR, canvas/widget backing-store/cache/hover/transparent background ve
+  export; dense_markers sequential QPainter sprite pixel oracle ve ekran
+  widget katman seçimi. Million-marker `<1 saniye` eşiği performans oracle'ı
+  olarak hostta kalır; native milyonluk çıktı ve tam marker sayısı burada
+  doğrulanır. Qt GUI açılmadı, piksel render oracle çalıştırılmadı.
+- Kanıt: Rust **24.711** exact byte/Option grubu (debug/release); mevcut
+  `.pyd` ile **1.276** karşılaştırma / **973** tam byte tamponu; sıfır fark.
+  Python **229/229**, frozen golden değişmeden **10/10**.
+  Tam komutlar/ortam/sınırlar: [STAGE4B_VALIDATION.md](../docs/STAGE4B_VALIDATION.md).
+
 ### Aşama 3c-1 aktarım durumu
 
 - `scene3d/mod.rs` beş kaynak Rust testini taşır; banded/single-pass RGBA

@@ -28,6 +28,7 @@ sha2 = "0.10"
 serde = { version = "1", features = ["derive"] }
 rayon = "1.10"
 carbonplot-core = { path = "../../crates/carbonplot-core" }
+carbonplot-qt-codec = { path = "../../crates/carbonplot-qt-codec" }
 serde_json = { version = "1", features = ["float_roundtrip", "arbitrary_precision", "preserve_order", "raw_value"] }
 
 [[bin]]
@@ -37,3 +38,7 @@ path = "src/stage3c2.rs"
 [[bin]]
 name = "stage3d"
 path = "src/stage3d.rs"
+
+[[bin]]
+name = "stage4b"
+path = "src/stage4b.rs"

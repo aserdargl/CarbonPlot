@@ -1,0 +1,9 @@
+[package]
+name = "carbonplot-qt-codec"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+carbonplot-core = { path = "../carbonplot-core" }
+serde_json = { version = "1", features = ["float_roundtrip", "arbitrary_precision", "preserve_order", "raw_value"] }

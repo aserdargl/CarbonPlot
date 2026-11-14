@@ -316,3 +316,40 @@ Kaynak aralıkları: assignment_menu 125–161; multiplot 93–121,195–222,
 348–360,398–423; range_highlights 30–44,71–111; series_management 53–69;
 shared_horizontal 43–161; sheet_tabs 36–95,158–170. Kaynak widget/assert
 bölümlerinin tümü taşınmış değildir: ayrım INVENTORY ve STAGE3D_VALIDATION'da.
+
+## Aşama 4b — Qt byte codec ve Python metotları
+
+Kaynak kök `D:/MySoftware/Datenburg/`; tüm aralıklar 1 tabanlı ve iki uç dahil.
+`tools/equivalence/extract_stage4b.py --check` aşağıdaki altı hash'i salt okunur
+doğrular, üretim codec ve bağımsız orijinal oracle'ı rustfmt sonrası denetler.
+
+| Kaynak | Ham dosya SHA-256 |
+|---|---|
+| rust/datenburg_accel/src/carbon_plot_paint.rs | `5ea3bb9cf0628819f64cd332a55a64646b4b41c6a742295b0acd5d9012461b2d` |
+| rust/datenburg_accel/src/carbon_plot_layout.rs | `1371d783abdd235b11bbfac147aa8d9be01511e73b42c1a75e2f270818d06e35` |
+| tests/test_carbon_plot_native_transport.py | `ffded4761119ef3deb94a275462547faa03ba3bb4fee2fad91f948910fd3a522` |
+| tests/test_carbon_plot_dense_markers.py | `72699941714c8c6b52b58f01f37b31a9b68fa0ec7e6ff4b8e539494fb654d659` |
+| tests/test_carbon_plot_render_parity.py | `50cd51d54081d9235f4e597f6cb993260d09eb5babf227547930ce4c3fdedef3` |
+| plot/plot_carbon_canvas.py | `243678c25fe73fbe22354c0a3f6261d34e123afd3bfde42fe2178a4797a7dc9e` |
+
+| Kaynak dilimi | Hedef ve uyarlama |
+|---|---|
+| paint 82–157 | codec/lib.rs `marker_picture`; yalnız pub(crate) → pub ve rustfmt |
+| paint 158–183 | codec/lib.rs `tiles`; mapping core'dan, typed_path codec'ten; hesap gövdesi aynı |
+| paint 190–204 | codec/lib.rs `path`/`typed_path`; yalnız görünürlük değişir |
+| paint 205–252 | codec `clipped_typed_path`, mevcut core `clipped_points` çıktısını encode eder; hesap tekrar kopyalanmaz |
+| paint 253–279 | codec `encode_path`, mevcut core `path_elements` çıktısını alır; hesap tekrar kopyalanmaz |
+| paint 280–292 | codec `encode_elements`; elemanlar borrowed slice olduğundan `in &elements` → `in elements`; alan sırası/bit/endianness korunur |
+| paint 82–292 | tools/equivalence/src/stage4b_original.rs; bağımsız orijinal mapping/clipping/encoding/marker/tile gövdeleri, yalnız import ve rustfmt |
+| layout 1074–1079,1146–1173,1194–1201 | py/layout.rs üç yeni metot; private alanlar yerine mevcut owned core accessor'ları, PyBytes ve detach sınırı aynı |
+| native_transport 184–211,282–287,321–326 | tests_py/test_qt_codec.py Qt byte decode/pick, nonmonotonic full path, unknown picture/source preservation |
+| dense_markers 46–89 | native threshold/full marker/stamp beklentileri; sprite Qt image yerine bir premultiplied pixel; million native çıktı kontrolü, süre kapısı alınmadı |
+| render_parity 15–29,49–53,129–139,234–256 | native full-source/pick, dense tile/geometri, fractional NumPy default_rng(92) ve QPIC taşıma; pixel/widget replay alınmadı |
+| plot_carbon_canvas 2024–2061 | tests_py/qt_helpers.py dört shape template primitive'i; sabit center=0/radius=2.5, GUI/host sınıfı import edilmez; QPicture(23) açık format |
+
+Dosya içi kaynak yolu/aralık/hash yorumları korunur. Codec integration testinin
+oracle dosyası tools/equivalence altından derlenir; sabit tohumlu karşılaştırma
+ayrıca `stage4b` binary'siyle debug/release çalıştırılabilir. Kaynak paint'in
+tek stamp unit testi core'da zaten taşınmıştır, değiştirilmemiştir.
+Yeni Python byte probe/harness'ı test girdileri üretir; orijinal host test
+dosyalarını import etmez. Kanıt ve kalan sınırlar: [STAGE4B_VALIDATION.md](STAGE4B_VALIDATION.md).

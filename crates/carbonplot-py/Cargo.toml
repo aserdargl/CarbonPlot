@@ -10,6 +10,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 carbonplot-core = { path = "../carbonplot-core" }
+carbonplot-qt-codec = { path = "../carbonplot-qt-codec" }
 pyo3 = { version = "0.28", features = ["abi3-py310"] }
 numpy = "0.28"
 sha2 = "0.10"

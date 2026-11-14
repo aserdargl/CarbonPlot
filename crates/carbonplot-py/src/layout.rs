@@ -383,6 +383,68 @@ impl CarbonPlotLayout {
         }
         Ok(output)
     }
+    // Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_layout.rs:1074-1079,1146-1173,1194-1201
+    // Source file SHA-256: 1371d783abdd235b11bbfac147aa8d9be01511e73b42c1a75e2f270818d06e35
+    // Owned core accessors replace private source fields; codec owns Qt bytes.
+    fn main_plot_tiles(
+        &self,
+        py: Python<'_>,
+        index: usize,
+        domain: [f64; 4],
+        plot: [f64; 4],
+        dpr: f64,
+        margin: f64,
+    ) -> PyResult<Option<Vec<(f64, f64, Py<PyBytes>)>>> {
+        let points = self.core.main_native_path(index).map_err(value_error)?;
+        Ok(py
+            .detach(|| carbonplot_qt_codec::tiles(points, domain, plot, dpr, margin))
+            .map(|tiles| {
+                tiles
+                    .into_iter()
+                    .map(|(left, right, bytes)| (left, right, PyBytes::new(py, &bytes).unbind()))
+                    .collect()
+            }))
+    }
+    #[pyo3(signature = (index, domain, plot, clip_margin=None))]
+    fn main_plot_path<'py>(
+        &self,
+        py: Python<'py>,
+        index: usize,
+        domain: [f64; 4],
+        plot: [f64; 4],
+        clip_margin: Option<f64>,
+    ) -> PyResult<Bound<'py, PyBytes>> {
+        let bytes = py
+            .detach(|| {
+                self.core
+                    .main_plot_path(index, domain, plot, clip_margin)
+                    .map(|(elements, last_move)| {
+                        carbonplot_qt_codec::encode_elements(&elements, last_move)
+                    })
+            })
+            .map_err(value_error)?;
+        Ok(PyBytes::new(py, &bytes))
+    }
+    fn main_plot_marker_picture(
+        &self,
+        py: Python<'_>,
+        series: usize,
+        domain: [f64; 4],
+        plot: [f64; 4],
+        margin: f64,
+        template: &[u8],
+    ) -> PyResult<Option<Py<PyBytes>>> {
+        let request = self
+            .core
+            .main_request()
+            .ok_or_else(|| pyo3::exceptions::PyValueError::new_err("No main scene"))?;
+        let bytes = py.detach(|| {
+            let (shape, points) =
+                carbonplot_core::paint::marker_points(request, series, domain, plot, Some(margin));
+            carbonplot_qt_codec::marker_picture(template, &points, &shape)
+        });
+        Ok(bytes.map(|bytes| PyBytes::new(py, &bytes).unbind()))
+    }
     #[pyo3(signature = (series, domain, plot, clip_margin=None))]
     fn main_plot_markers<'py>(
         &self,

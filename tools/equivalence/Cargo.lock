@@ -22,10 +22,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "carbonplot-qt-codec"
+version = "0.1.0"
+dependencies = [
+ "carbonplot-core",
+ "serde_json",
+]
+
+[[package]]
 name = "carbonplot-stage2-equivalence"
 version = "0.1.0"
 dependencies = [
  "carbonplot-core",
+ "carbonplot-qt-codec",
  "rayon",
  "serde",
  "serde_json",

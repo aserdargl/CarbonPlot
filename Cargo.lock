@@ -32,10 +32,19 @@ name = "carbonplot-py"
 version = "0.1.0"
 dependencies = [
  "carbonplot-core",
+ "carbonplot-qt-codec",
  "numpy",
  "pyo3",
  "serde_json",
  "sha2",
+]
+
+[[package]]
+name = "carbonplot-qt-codec"
+version = "0.1.0"
+dependencies = [
+ "carbonplot-core",
+ "serde_json",
 ]
 
 [[package]]

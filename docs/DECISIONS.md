@@ -141,3 +141,15 @@ kararı/lisansı açık kalır; çalışma zamanında Datenburg bağımlılığ�
 Sidebar tokenları ve yerelleştirilmiş workbook etiketleri de adaptördedir.
 abi3-py310 kullanılır; yalnız CPython 3.14.10 ile doğrulanmıştır.
 Kanıt, paketleme ve bilinçli eksikler: STAGE4A_VALIDATION.md.
+
+## Aşama 4b — 15 Kasım 2026
+
+Qt binary codec ayrı `carbonplot-qt-codec` workspace crate'idir; dependency
+yönü py → codec → core. Core mevcut nötr path elemanlarını, clipping ve marker
+noktalarını sağlar; Qt opcode/CRC/endianness yazımı codec'te kalır. Qt/PyO3
+dependency'si yoktur; unsafe yasaktır. Qt QPIC desteği kaynaktaki 23 sürümüdür;
+Qt 6.12'nin yeni 24 biçimi aynı None fallback'ini korur, genişletilmez.
+Üç ertelenen Python metodu tamamlandı; markers/stamp gövdeleri değişmedi.
+Core/frozen fixture değişmedi. Python test bağımlılıkları yalnız CarbonPlot
+venv'inde; Datenburg salt okunur. Desktop/pencere eklenmedi/değiştirilmedi.
+Kaynak hash/aralıkları PROVENANCE, byte kanıtı ve ortam STAGE4B_VALIDATION'da.
