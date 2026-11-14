@@ -1,0 +1,631 @@
+{
+  "Serbest fonksiyonlar": {
+    "carbon_plot_analyze_json": {
+      "args": [
+        "request_json"
+      ],
+      "getter": false,
+      "annotation": ""
+    },
+    "carbon_plot_parse_text_json": {
+      "args": [
+        "text"
+      ],
+      "getter": false,
+      "annotation": ""
+    },
+    "carbon_plot_heatmap_pick_cells": {
+      "args": [
+        "plot",
+        "shape",
+        "position"
+      ],
+      "getter": false,
+      "annotation": ""
+    },
+    "carbon_plot_heatmap_colors": {
+      "args": [
+        "cells",
+        "stops",
+        "limits",
+        "logarithmic"
+      ],
+      "getter": false,
+      "annotation": ""
+    },
+    "carbon_plot_box_zoom": {
+      "args": [
+        "projection_json",
+        "corners"
+      ],
+      "getter": false,
+      "annotation": ""
+    },
+    "carbon_plot_gpu3d_payload": {
+      "args": [
+        "scene",
+        "style_json"
+      ],
+      "getter": false,
+      "annotation": ""
+    }
+  },
+  "CarbonPlotLayout": {
+    "validate_3d_state_json": {
+      "args": [
+        "state_json"
+      ],
+      "getter": false,
+      "annotation": ""
+    },
+    "create_scene_3d": {
+      "args": [
+        "input_json"
+      ],
+      "getter": false,
+      "annotation": ""
+    },
+    "scene_3d_raster_plan": {
+      "args": [
+        "width",
+        "height",
+        "dpr",
+        "export_scale",
+        "antialias",
+        "interacting"
+      ],
+      "getter": false,
+      "annotation": ""
+    },
+    "set_annotations_json": {
+      "args": [
+        "panel",
+        "annotations_json"
+      ],
+      "getter": false,
+      "annotation": ""
+    },
+    "object_identity": {
+      "args": [],
+      "getter": false,
+      "annotation": ""
+    },
+    "coordinate_map_json": {
+      "args": [
+        "projection_json",
+        "points_json",
+        "from_screen"
+      ],
+      "getter": false,
+      "annotation": ""
+    },
+    "series_identity_json": {
+      "args": [
+        "graph",
+        "series_json"
+      ],
+      "getter": false,
+      "annotation": ""
+    },
+    "main_plot_style": {
+      "args": [
+        "config",
+        "styles",
+        "names"
+      ],
+      "getter": false,
+      "annotation": "#[pyo3(signature = (config, styles, names=None))]"
+    },
+    "main_plot_render_snapshot": {
+      "args": [
+        "payload"
+      ],
+      "getter": false,
+      "annotation": ""
+    },
+    "main_plot_tiles": {
+      "args": [
+        "index",
+        "domain",
+        "plot",
+        "dpr",
+        "margin"
+      ],
+      "getter": false,
+      "annotation": ""
+    },
+    "main_plot_screen_key": {
+      "args": [
+        "state_json",
+        "data_layer"
+      ],
+      "getter": false,
+      "annotation": "#[pyo3(signature = (state_json, data_layer=false))]"
+    },
+    "main_plot_grid": {
+      "args": [
+        "axis",
+        "minimum",
+        "maximum",
+        "width",
+        "height"
+      ],
+      "getter": false,
+      "annotation": ""
+    },
+    "main_plot_shared_origin_labels": {
+      "args": [
+        "x",
+        "y"
+      ],
+      "getter": false,
+      "annotation": ""
+    },
+    "main_plot_tick_label": {
+      "args": [
+        "value",
+        "axis"
+      ],
+      "getter": false,
+      "annotation": ""
+    },
+    "main_plot_path": {
+      "args": [
+        "index",
+        "domain",
+        "plot",
+        "clip_margin"
+      ],
+      "getter": false,
+      "annotation": "#[pyo3(signature = (index, domain, plot, clip_margin=None))]"
+    },
+    "main_plot_markers": {
+      "args": [
+        "series",
+        "domain",
+        "plot",
+        "clip_margin"
+      ],
+      "getter": false,
+      "annotation": "#[pyo3(signature = (series, domain, plot, clip_margin=None))]"
+    },
+    "main_plot_marker_picture": {
+      "args": [
+        "series",
+        "domain",
+        "plot",
+        "margin",
+        "template"
+      ],
+      "getter": false,
+      "annotation": ""
+    },
+    "main_plot_marker_stamp": {
+      "args": [
+        "series",
+        "domain",
+        "plot",
+        "margin",
+        "sprite",
+        "sprite_size",
+        "anchor",
+        "size",
+        "dpr"
+      ],
+      "getter": false,
+      "annotation": ""
+    },
+    "main_plot_pick": {
+      "args": [
+        "domain",
+        "plot",
+        "position",
+        "radius"
+      ],
+      "getter": false,
+      "annotation": ""
+    },
+    "main_plot_snapshot": {
+      "args": [
+        "payload"
+      ],
+      "getter": false,
+      "annotation": ""
+    },
+    "label_layout": {
+      "args": [
+        "markers",
+        "candidates",
+        "plot"
+      ],
+      "getter": false,
+      "annotation": ""
+    },
+    "main_plot_snapshot_json": {
+      "args": [
+        "request_json"
+      ],
+      "getter": false,
+      "annotation": ""
+    },
+    "main_plot_view_json": {
+      "args": [
+        "camera_json"
+      ],
+      "getter": false,
+      "annotation": ""
+    },
+    "main_plot_style_json": {
+      "args": [
+        "config_json",
+        "styles_json",
+        "names"
+      ],
+      "getter": false,
+      "annotation": "#[pyo3(signature = (config_json, styles_json, names=None))]"
+    },
+    "presentation_profile_json": {
+      "args": [
+        "theme"
+      ],
+      "getter": false,
+      "annotation": ""
+    },
+    "axis_plan_json": {
+      "args": [
+        "request_json"
+      ],
+      "getter": false,
+      "annotation": ""
+    },
+    "legend_row_height": {
+      "args": [
+        "font_height"
+      ],
+      "getter": false,
+      "annotation": ""
+    },
+    "legend_drag_delta": {
+      "args": [
+        "delta",
+        "dpr"
+      ],
+      "getter": false,
+      "annotation": ""
+    },
+    "legend_size": {
+      "args": [
+        "requested",
+        "viewport",
+        "minimum"
+      ],
+      "getter": false,
+      "annotation": ""
+    },
+    "legend_keys_json": {
+      "args": [
+        "definitions_json"
+      ],
+      "getter": false,
+      "annotation": ""
+    },
+    "legend_order": {
+      "args": [
+        "keys",
+        "order",
+        "selected",
+        "first"
+      ],
+      "getter": false,
+      "annotation": "#[pyo3(signature = (keys, order, selected=None, first=true))]"
+    },
+    "science_plan_json": {
+      "args": [
+        "request_json"
+      ],
+      "getter": false,
+      "annotation": ""
+    },
+    "series_bindings_json": {
+      "args": [
+        "state_json",
+        "action_json"
+      ],
+      "getter": false,
+      "annotation": ""
+    },
+    "plot_edit_config_json": {
+      "args": [
+        "snapshot_json",
+        "defaults_json"
+      ],
+      "getter": false,
+      "annotation": ""
+    },
+    "apply_plot_edit_json": {
+      "args": [
+        "snapshot_json",
+        "config_json",
+        "series_json"
+      ],
+      "getter": false,
+      "annotation": ""
+    },
+    "plot_edit_zero_bounds": {
+      "args": [
+        "bounds",
+        "config_json",
+        "numeric_x",
+        "log_x",
+        "log_y"
+      ],
+      "getter": false,
+      "annotation": ""
+    },
+    "plot_edit_ticks_json": {
+      "args": [
+        "minimum",
+        "maximum",
+        "step",
+        "subdivisions"
+      ],
+      "getter": false,
+      "annotation": ""
+    },
+    "plot_edit_range_json": {
+      "args": [
+        "snapshot_json",
+        "axis",
+        "range_json",
+        "automatic_json",
+        "reset"
+      ],
+      "getter": false,
+      "annotation": ""
+    },
+    "__new__": {
+      "args": [],
+      "getter": false,
+      "annotation": "#[new]"
+    },
+    "panel_limit": {
+      "args": [],
+      "getter": true,
+      "annotation": "#[getter]"
+    },
+    "grid_shape": {
+      "args": [],
+      "getter": true,
+      "annotation": "#[getter]"
+    },
+    "placements": {
+      "args": [],
+      "getter": true,
+      "annotation": "#[getter]"
+    },
+    "set_grid": {
+      "args": [
+        "rows",
+        "columns"
+      ],
+      "getter": false,
+      "annotation": ""
+    },
+    "set_rows": {
+      "args": [
+        "rows"
+      ],
+      "getter": false,
+      "annotation": ""
+    },
+    "set_columns": {
+      "args": [
+        "columns"
+      ],
+      "getter": false,
+      "annotation": ""
+    },
+    "snapshot_json": {
+      "args": [],
+      "getter": false,
+      "annotation": ""
+    },
+    "workspace_snapshot_json": {
+      "args": [
+        "analysis_json"
+      ],
+      "getter": false,
+      "annotation": ""
+    },
+    "save_active_json": {
+      "args": [
+        "recipe_json"
+      ],
+      "getter": false,
+      "annotation": ""
+    },
+    "set_enabled": {
+      "args": [
+        "enabled"
+      ],
+      "getter": false,
+      "annotation": ""
+    },
+    "add_panel": {
+      "args": [],
+      "getter": false,
+      "annotation": ""
+    },
+    "select_panel": {
+      "args": [
+        "id"
+      ],
+      "getter": false,
+      "annotation": ""
+    },
+    "remove_panel": {
+      "args": [
+        "id"
+      ],
+      "getter": false,
+      "annotation": ""
+    },
+    "swap_panels": {
+      "args": [
+        "source",
+        "target"
+      ],
+      "getter": false,
+      "annotation": ""
+    },
+    "assign_series_json": {
+      "args": [
+        "request_json"
+      ],
+      "getter": false,
+      "annotation": ""
+    },
+    "arrange_series_json": {
+      "args": [
+        "request_json"
+      ],
+      "getter": false,
+      "annotation": ""
+    },
+    "restore_json": {
+      "args": [
+        "document_json"
+      ],
+      "getter": false,
+      "annotation": ""
+    },
+    "main_transport_conversions": {
+      "args": [],
+      "getter": true,
+      "annotation": "field getter"
+    }
+  },
+  "CarbonPlotWorkbook": {
+    "sheet_tab_menu": {
+      "args": [
+        "id",
+        "language"
+      ],
+      "getter": false,
+      "annotation": ""
+    },
+    "range_highlights_json": {
+      "args": [
+        "request_json"
+      ],
+      "getter": false,
+      "annotation": ""
+    },
+    "__new__": {
+      "args": [],
+      "getter": false,
+      "annotation": "#[new]"
+    },
+    "snapshot_json": {
+      "args": [],
+      "getter": false,
+      "annotation": ""
+    },
+    "apply_json": {
+      "args": [
+        "action_json"
+      ],
+      "getter": false,
+      "annotation": ""
+    },
+    "restore_json": {
+      "args": [
+        "document_json"
+      ],
+      "getter": false,
+      "annotation": ""
+    }
+  },
+  "CarbonPlotScene3D": {
+    "__new__": {
+      "args": [
+        "input_json"
+      ],
+      "getter": false,
+      "annotation": "#[new]"
+    },
+    "camera_json": {
+      "args": [],
+      "getter": false,
+      "annotation": ""
+    },
+    "depth_ready": {
+      "args": [],
+      "getter": true,
+      "annotation": "#[getter]"
+    },
+    "ensure_frame": {
+      "args": [
+        "camera_json",
+        "width",
+        "height",
+        "style_json"
+      ],
+      "getter": false,
+      "annotation": ""
+    },
+    "labels_json": {
+      "args": [
+        "labels_json"
+      ],
+      "getter": false,
+      "annotation": ""
+    },
+    "gpu_camera_json": {
+      "args": [
+        "camera_json"
+      ],
+      "getter": false,
+      "annotation": ""
+    },
+    "navigate_json": {
+      "args": [
+        "action",
+        "dx",
+        "dy"
+      ],
+      "getter": false,
+      "annotation": ""
+    },
+    "frame_json": {
+      "args": [
+        "camera_json",
+        "width",
+        "height",
+        "style_json",
+        "vector"
+      ],
+      "getter": false,
+      "annotation": "#[pyo3(signature=(camera_json,width,height,style_json,vector=false))]"
+    },
+    "raster_frame": {
+      "args": [],
+      "getter": false,
+      "annotation": ""
+    },
+    "pick_json": {
+      "args": [
+        "x",
+        "y",
+        "radius"
+      ],
+      "getter": false,
+      "annotation": ""
+    },
+    "statistics_json": {
+      "args": [],
+      "getter": false,
+      "annotation": ""
+    }
+  }
+}

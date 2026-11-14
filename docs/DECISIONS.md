@@ -125,3 +125,19 @@ ve state'i birlikte taşır; snapshot history yığınlarını serileştirmez.
 Paket şimdilik core altında iki public modüldür; ayrı isteğe bağlı crate
 paketlemesi açık kalır. Python/Qt facade entegrasyonu yapılmadı.
 Yeni desktop/pencere yoktur. Kanıt ve sınırlar: STAGE3D_VALIDATION.md.
+
+## Aşama 4a — 15 Kasım 2026
+
+carbonplot-py workspace üyesidir; Python modülü carbonplot_native adını taşır.
+Core API ve kaynakları değişmedi. Eski Python constructor/metot/getter ve
+transport/cache davranışı adaptörde korunur. Qt byte codec gerektiren path,
+tiles ve marker_picture metotları eklenmez; ayrı carbonplot-qt-codec beklenir.
+
+Standalone Python kullanımında UnitResolver'ın hostu artık adaptördür.
+Yeni bir affine/alias tablosu yazmak yerine mevcut host parser'ının gereken
+kapanımı kaynak gövdeleriyle korunur; genel worksheet API'leri alınmaz.
+Core katalogsuz kalır. Bu geçici host uygulamasını ortak paket haline getirme
+kararı/lisansı açık kalır; çalışma zamanında Datenburg bağımlılığı eklenmez.
+Sidebar tokenları ve yerelleştirilmiş workbook etiketleri de adaptördedir.
+abi3-py310 kullanılır; yalnız CPython 3.14.10 ile doğrulanmıştır.
+Kanıt, paketleme ve bilinçli eksikler: STAGE4A_VALIDATION.md.

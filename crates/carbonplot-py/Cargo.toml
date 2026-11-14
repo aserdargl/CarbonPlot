@@ -1,7 +1,19 @@
-# Aşama 2+ yer tutucusu; workspace üyesi değildir, henüz target içermez.
-# PyO3 bağımlılığı ve Python adaptörü sonraki aşamada eklenecektir.
 [package]
 name = "carbonplot-py"
 version = "0.1.0"
 edition = "2021"
 publish = false
+
+[lib]
+name = "carbonplot_native"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+carbonplot-core = { path = "../carbonplot-core" }
+pyo3 = { version = "0.28", features = ["abi3-py310"] }
+numpy = "0.28"
+sha2 = "0.10"
+serde_json = { version = "1", features = ["float_roundtrip", "arbitrary_precision", "preserve_order", "raw_value"] }
+
+[features]
+extension-module = ["pyo3/extension-module"]

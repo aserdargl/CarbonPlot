@@ -6,3 +6,5 @@
 /.stage1_generate.py
 
 /tools/equivalence/target/
+__pycache__/
+.pytest_cache/

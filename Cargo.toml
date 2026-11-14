@@ -1,4 +1,3 @@
 [workspace]
-members = ["crates/carbonplot-core"]
-exclude = ["crates/carbonplot-py"]
+members = ["crates/carbonplot-core", "crates/carbonplot-py"]
 resolver = "2"

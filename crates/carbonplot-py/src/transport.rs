@@ -1,0 +1,278 @@
+#![allow(clippy::needless_borrow)]
+// Preserve the source transport expression.
+// Adapted from Datenburg carbon_plot_transport.rs; only owned storage/module changed.
+//! Owned native snapshots at the host boundary, without a JSON text round trip.
+//! Public dict/list/scalar contents remain identical to the JSON API.
+use numpy::{PyReadonlyArray1, PyUntypedArrayMethods};
+use pyo3::{
+    exceptions::PyValueError,
+    prelude::*,
+    types::{PyBool, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple},
+};
+use serde_json::{Map, Value};
+use std::collections::HashMap;
+
+/// Immutable full-resolution inspection sequence; metadata is made on demand.
+#[pyclass(frozen, module = "carbonplot_native")]
+pub(crate) struct CarbonPlotPoints {
+    points: carbonplot_core::layout::points::OwnedPoints,
+}
+impl CarbonPlotPoints {
+    pub(crate) fn from_entry(entry: &Value) -> Self {
+        Self {
+            points: carbonplot_core::layout::points::OwnedPoints::from_entry(entry),
+        }
+    }
+    fn point(&self, py: Python<'_>, index: usize) -> PyResult<Py<PyAny>> {
+        to_python(py, &self.points.get(index).expect("validated point index"))
+    }
+}
+#[pymethods]
+impl CarbonPlotPoints {
+    fn __len__(&self) -> usize {
+        self.points.len()
+    }
+    fn __getitem__(&self, py: Python<'_>, index: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+        use pyo3::types::PySliceMethods;
+        if let Ok(slice) = index.cast::<pyo3::types::PySlice>() {
+            let slice = slice.indices(self.points.len() as isize)?;
+            let result = PyList::empty(py);
+            for offset in 0..slice.slicelength {
+                result.append(
+                    self.point(py, (slice.start + offset as isize * slice.step) as usize)?,
+                )?;
+            }
+            return Ok(result.into_any().unbind());
+        }
+        let index: isize = index.extract()?;
+        let index = if index < 0 {
+            self.points.len() as isize + index
+        } else {
+            index
+        };
+        if index < 0 || index as usize >= self.points.len() {
+            return Err(pyo3::exceptions::PyIndexError::new_err(
+                "Point index out of range",
+            ));
+        }
+        self.point(py, index as usize)
+    }
+}
+
+pub(crate) fn attach_points(
+    py: Python<'_>,
+    output: &Py<PyAny>,
+    points: &[Py<CarbonPlotPoints>],
+) -> PyResult<()> {
+    let series = output
+        .bind(py)
+        .get_item("result")?
+        .get_item("analysis")?
+        .get_item("series")?;
+    for (index, points) in points.iter().enumerate() {
+        series
+            .get_item(index)?
+            .set_item("points", points.bind(py))?;
+    }
+    Ok(())
+}
+
+pub(crate) fn from_python(value: &Bound<'_, PyAny>) -> PyResult<Value> {
+    convert(value, 0)
+}
+
+/// Hash every logical array value without allocating one JSON number per cell.
+/// Mutable arrays are checked by contents, never pointer identity alone.
+pub(crate) fn fingerprint(value: &Bound<'_, PyAny>) -> PyResult<[u8; 32]> {
+    use sha2::{Digest, Sha256};
+    fn visit(value: &Bound<'_, PyAny>, hash: &mut Sha256, depth: usize) -> PyResult<()> {
+        if depth > 120 {
+            return Err(PyValueError::new_err(
+                "CarbonPlot input nesting limit exceeded",
+            ));
+        }
+        if let Ok(array) = value.extract::<PyReadonlyArray1<'_, f64>>() {
+            if !array.is_aligned() {
+                return visit(&value.call_method0("copy")?, hash, depth + 1);
+            }
+            hash.update(b"array-f64");
+            let view = array.as_array();
+            hash.update((view.len() as u64).to_le_bytes());
+            let mut buffer = Vec::with_capacity(8192);
+            for number in view.iter() {
+                buffer.extend_from_slice(&number.to_bits().to_le_bytes());
+                if buffer.len() == 8192 {
+                    hash.update(&buffer);
+                    buffer.clear();
+                }
+            }
+            hash.update(&buffer);
+        } else if let Ok(text) = value.cast::<PyString>() {
+            let text = text.to_str()?;
+            hash.update(b"string");
+            hash.update((text.len() as u64).to_le_bytes());
+            hash.update(text.as_bytes());
+        } else if let Ok(dict) = value.cast::<PyDict>() {
+            hash.update(b"dict");
+            hash.update((dict.len() as u64).to_le_bytes());
+            for (key, value) in dict.iter() {
+                visit(&key, hash, depth + 1)?;
+                visit(&value, hash, depth + 1)?;
+            }
+        } else if let Ok(list) = value.cast::<PyList>() {
+            hash.update(b"list");
+            hash.update((list.len() as u64).to_le_bytes());
+            for value in list.iter() {
+                visit(&value, hash, depth + 1)?;
+            }
+        } else if let Ok(tuple) = value.cast::<PyTuple>() {
+            hash.update(b"tuple");
+            hash.update((tuple.len() as u64).to_le_bytes());
+            for value in tuple.iter() {
+                visit(&value, hash, depth + 1)?;
+            }
+        } else {
+            let encoded = from_python(value)?.to_string();
+            hash.update(b"scalar");
+            hash.update((encoded.len() as u64).to_le_bytes());
+            hash.update(encoded.as_bytes());
+        }
+        Ok(())
+    }
+    let mut hash = Sha256::new();
+    visit(value, &mut hash, 0)?;
+    Ok(hash.finalize().into())
+}
+fn convert(value: &Bound<'_, PyAny>, depth: usize) -> PyResult<Value> {
+    if depth > 120 {
+        return Err(PyValueError::new_err(
+            "CarbonPlot input nesting limit exceeded",
+        ));
+    }
+    if value.is_none() {
+        return Ok(Value::Null);
+    }
+    if value.is_instance_of::<PyBool>() {
+        return Ok(Value::Bool(value.extract()?));
+    }
+    if value.is_instance_of::<PyInt>() {
+        return serde_json::from_str(&value.str()?.to_str()?)
+            .map_err(|e| PyValueError::new_err(e.to_string()));
+    }
+    if value.is_instance_of::<PyFloat>() {
+        let number: f64 = value.extract()?;
+        if !number.is_finite() {
+            return Err(PyValueError::new_err("Nonfinite CarbonPlot metadata"));
+        }
+        return Ok(Value::from(number));
+    }
+    if let Ok(text) = value.cast::<PyString>() {
+        return Ok(Value::String(text.to_str()?.into()));
+    }
+    if let Ok(array) = value.extract::<PyReadonlyArray1<'_, f64>>() {
+        // ndarray views require aligned f64 references. NumPy can legitimately
+        // expose unaligned buffers; copy those before creating a Rust view.
+        if !array.is_aligned() {
+            return convert(&value.call_method0("copy")?, depth + 1);
+        }
+        return Ok(Value::Array(
+            array
+                .as_array()
+                .iter()
+                .map(|v| {
+                    if v.is_finite() {
+                        Value::from(*v)
+                    } else {
+                        Value::Null
+                    }
+                })
+                .collect(),
+        ));
+    }
+    if let Ok(mapping) = value.cast::<PyDict>() {
+        let mut output = Map::with_capacity(mapping.len());
+        for (key, item) in mapping.iter() {
+            output.insert(key.extract()?, convert(&item, depth + 1)?);
+        }
+        return Ok(Value::Object(output));
+    }
+    if value.is_instance_of::<PyList>() || value.is_instance_of::<PyTuple>() {
+        return Ok(Value::Array(
+            value
+                .try_iter()?
+                .map(|item| convert(&item?, depth + 1))
+                .collect::<PyResult<_>>()?,
+        ));
+    }
+    Err(PyValueError::new_err(
+        "Unsupported CarbonPlot transport value",
+    ))
+}
+
+pub(crate) fn to_python(py: Python<'_>, value: &Value) -> PyResult<Py<PyAny>> {
+    restore(py, value, &mut HashMap::new(), false)
+}
+pub(crate) fn to_python_render(py: Python<'_>, value: &Value) -> PyResult<Py<PyAny>> {
+    restore(
+        py,
+        value,
+        &mut HashMap::new(),
+        value["result"]["main_scene"]["native_points"] == true,
+    )
+}
+fn restore(
+    py: Python<'_>,
+    value: &Value,
+    keys: &mut HashMap<String, Py<PyString>>,
+    render: bool,
+) -> PyResult<Py<PyAny>> {
+    Ok(match value {
+        Value::Null => py.None(),
+        Value::Bool(v) => v.into_pyobject(py)?.to_owned().into_any().unbind(),
+        Value::String(v) => v.into_pyobject(py)?.into_any().unbind(),
+        Value::Number(v) => {
+            if v.as_str().bytes().any(|b| matches!(b, b'.' | b'e' | b'E')) {
+                v.as_f64()
+                    .ok_or_else(|| PyValueError::new_err("Invalid snapshot float"))?
+                    .into_pyobject(py)?
+                    .into_any()
+                    .unbind()
+            } else if let Some(v) = v.as_i64() {
+                v.into_pyobject(py)?.into_any().unbind()
+            } else if let Some(v) = v.as_u64() {
+                v.into_pyobject(py)?.into_any().unbind()
+            } else {
+                py.import("builtins")?
+                    .getattr("int")?
+                    .call1((v.as_str(),))?
+                    .unbind()
+            }
+        }
+        Value::Array(values) => {
+            let output = PyList::empty(py);
+            for item in values {
+                output.append(restore(py, item, keys, render)?)?;
+            }
+            output.into_any().unbind()
+        }
+        Value::Object(values) => {
+            let output = PyDict::new(py);
+            for (key, item) in values {
+                if !keys.contains_key(key) {
+                    keys.insert(key.clone(), PyString::new(py, key).unbind());
+                }
+                let item = if render
+                    && key == "points"
+                    && values.contains_key("role")
+                    && values.contains_key("series")
+                {
+                    PyList::empty(py).into_any().unbind()
+                } else {
+                    restore(py, item, keys, render)?
+                };
+                output.set_item(keys[key].bind(py), item)?;
+            }
+            output.into_any().unbind()
+        }
+    })
+}
