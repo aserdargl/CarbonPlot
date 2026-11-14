@@ -22,3 +22,21 @@ Yukarıdaki Aşama 1 kapsamı tarihsel kayıttır. Bu bölüm birim/executor/num
 4. **Karar verildi — Workbook/Qt codec.** Aşama 2'de dokunulmadı; Python/NumPy/PyO3/Qt/windows core bağımlılığı yoktur. Core `#![forbid(unsafe_code)]` taşır. Desktop/pencere eklenmedi; pencere kalıcılığı kuralı gelecekteki UI işi için geçerlidir.
 
 Açık kalanlar: bağımsız gerçek birim kataloğu sahibi; ortak numerik crate paket/lisans sahipliği; sonraki aşamaların Workbook/Qt codec paketlemesi ve host entegrasyonu. Aşama 2'nin worker sahipliği/varsayılanı artık açık soru değildir.
+
+## Aşama 3a — 14 Kasım 2026
+
+Coordinates/labels/picking/navigation ve paint'in saf hesapları public core
+modülleridir. Fallible String/PyResult sınırları ortak Error::Coordinates'a
+çevrildi; eski hata metinleri korundu. Infallible/Option API'lere yeni hata
+politikası eklenmedi. Serde derive dışında yeni dependency yoktur.
+
+Qt encode_path/marker_picture ve codec'e bağlı tiles/path byte girişleri
+ertelendi. Saf encode_path prefix'i nötr elemanlar ve son move indeksi,
+clipped_typed_path hesabı kaynak noktaları döndürür. Saf sprite source-over,
+marker seçim/sırası ve 100000 eşiği taşındı. Qt opcode/CRC/QDataStream yazımı
+core'da yoktur. Kaynak hesap gövdeleri korunmak üzere paint'e yerel Clippy
+istisnaları kondu; algoritma değiştirilmedi.
+
+Datenburg dosyalarına yazılmadı, orada build/test/GUI çalıştırılmadı.
+Frozen fixture değişmedi. Desktop/pencere işi yoktur. Tam host lifecycle ve
+Qt oracle doğrulaması sonraki adaptör aşamasının kapsamındadır.

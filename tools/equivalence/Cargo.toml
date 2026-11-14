@@ -3,9 +3,19 @@ name = "carbonplot-stage2-equivalence"
 version = "0.1.0"
 edition = "2021"
 publish = false
+default-run = "carbonplot-stage2-equivalence"
 
 [workspace]
 
+[[bin]]
+name = "stage3a"
+path = "src/stage3a.rs"
+
+[[bin]]
+name = "carbonplot-stage2-equivalence"
+path = "src/main.rs"
+
 [dependencies]
+serde = { version = "1", features = ["derive"] }
 carbonplot-core = { path = "../../crates/carbonplot-core" }
 serde_json = { version = "1", features = ["float_roundtrip", "arbitrary_precision", "preserve_order", "raw_value"] }

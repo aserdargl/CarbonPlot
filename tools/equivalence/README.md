@@ -24,3 +24,21 @@ gap NaN'ları, JSON byte'ları ve hata metinleri karşılaştırılır. Rastgele
 tüm girdilerde veya tüm platformlarda eşdeğerlik ispatı değildir.
 
 Ayrıntılı sonuç ve sınırlar: [STAGE2_VALIDATION.md](../../docs/STAGE2_VALIDATION.md).
+# Aşama 3a
+
+CarbonPlot kökünde:
+
+```powershell
+python tools/equivalence/extract_stage3a.py --check
+python tools/equivalence/generate_stage3a_inputs.py
+cargo run --locked --manifest-path tools/equivalence/Cargo.toml --bin stage3a -- target/stage3a_inputs.json
+cargo run --locked --release --manifest-path tools/equivalence/Cargo.toml --bin stage3a -- target/stage3a_inputs.json
+```
+
+NumPy 2.5.4 ile özgün picking testinin default_rng(413) tarifini kullanır.
+Geçici girdiler `target/` altındadır; frozen fixture yazılmaz. Diğer modüller için
+xorshift64 tohumu `0x434152424f4e0003`. Oracle kaynak dilimleri, sınır değişiklikleri
+ve kapsam: [STAGE3A_VALIDATION.md](../../docs/STAGE3A_VALIDATION.md).
+`extract_stage3a.py` argümansız yalnız CarbonPlot içindeki kopyaları yeniden yazar;
+`--check` kaynak hash'lerini ve rustfmt sonrası beklenen içeriği salt okunur doğrular.
+Varsayılan Cargo binary'si önceki Aşama 2 karşılaştırması olarak korunur.

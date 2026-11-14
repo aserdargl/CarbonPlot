@@ -1634,9 +1634,32 @@ Yukarıdaki Aşama 1 host/Python sözleşmesi değişmez. Hedef saf API taslağ�
 
 LayoutCore, Scene3D, WorkbookCore ve Services bu aşamada uygulanmadı. `forbid(unsafe_code)` etkin; Python/NumPy/Qt/windows bağımlılığı yoktur.
 
+## Aşama 3a: uygulanmış saf modüller
+
+`coordinates::{Projection, Break, new_identity, series_identity}`, `labels::layout`,
+`picking::PickIndex::{new,pick}`, `navigation::{box_bounds,carbon_plot_box_zoom}`
+public Rust API'dir. Projection alanları/serde varsayılanları, kimlik JSON alanları,
+etiket sırası, pick tuple/None ve navigasyon axis-space davranışı aynıdır.
+`Projection::validate` ve iki navigasyon girişi `Result<_, Error>` döndürür;
+`Error::Coordinates(String)` Display ile eski hata metnini aynen taşır.
+JSON box-zoom ayrıştırma hatası `Invalid CarbonPlot projection: {serde error}`
+olarak korunur. Hata üretmeyen `map/layout/new/pick` önceki Option/Vec dönüşlerini
+korur; yeni validasyon veya hata davranışı eklenmez.
+
+`paint::{carbon_plot_heatmap_pick_cells,heatmap_colors,mapped,marker_points,pick,
+stamp_markers,DENSE_STAMP_MIN_MARKERS}` saf API'dir. Heatmap girişinde GIL/detach
+yoktur; kernel borrowed Rust dilimleri alır. Premultiplied ARGB32 little-endian
+stamp mevcut byte biçimini korur ve Qt nesnesi/codec kullanmaz.
+`clipped_points` kaynak sıralı `Vec<Option<[f64;2]>>`, `path_elements` ise
+`(Vec<(i32,[f64;2])>,usize)` döndürür: 0 move, 1 line; ikinci değer son move
+indeksidir. Bu değerler QDataStream byte'larına çevrilmez. Gap, duplicate ve tek
+noktalı move birleştirme hesabı korunmuştur. Eski Qt byte API'si ayrı adaptöre ertelendi.
+PickIndex request'in değişmez kaynak geometrisine bağlıdır; source değiştiğinde
+host indeksi yeniden kurmalıdır. Layout cache sahibi henüz taşınmadı.
+
 ## Hedef saf Rust API (derlenmeyen taslak)
 
-Aşama 2'de gerçekleşen sınırlar yukarıda belgelenmiştir; bu genel taslağın kalan türleri henüz uygulanmadı.
+Aşama 2 ve 3a'da gerçekleşen sınırlar yukarıda belgelenmiştir; bu genel taslağın kalan türleri henüz uygulanmadı.
 
 Bu bölüm genel hedef tasarımıdır; mevcut API/JSON adlarını değiştirmez. Yukarıdaki uygulanmış sınırlar dışındaki türler henüz tanımlı değildir; aşağıdaki blok derlenebilir API ilanı değildir.
 

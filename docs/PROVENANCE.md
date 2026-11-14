@@ -1,6 +1,6 @@
 # Kaynak izi — 14 Kasım 2026
 
-SHA-256 dosyanın ham byte dizisine aittir. Kaynaklar yalnız okundu; Datenburg altında uygulama, build veya test çalıştırılmadı. CarbonPlot doğrulaması STAGE2_VALIDATION.md içindedir.
+SHA-256 dosyanın ham byte dizisine aittir. Kaynaklar yalnız okundu; Datenburg altında uygulama, build veya test çalıştırılmadı. CarbonPlot doğrulaması STAGE2_VALIDATION.md ve STAGE3A_VALIDATION.md içindedir.
 Fixture yeniden üretilmedi. Aşağıdaki kaynak hash’leri sözleşmenin statik dayanaklarıdır; Aşama 2 kopyaları ayrıca belirtilir, diğer dosyalar statik referanstır.
 
 | Kaynak (mutlak yol) | SHA-256 | CarbonPlot kopyası |
@@ -60,3 +60,45 @@ Satırlar 1 tabanlı ve uçlar dahildir. Hash dosyanın tamamının ham byte SHA
 Production distribution sınır farkları: iki `pub(crate)` → `pub`; geometry_json dönüşü `Result<serde_json::Value, String>` → `Result<serde_json::Value, crate::Error>`. Gövdedeki mevcut `map_err(str::to_string)?` korunur; Error::from(String) metni Distribution varyantına taşır. Oracle'da bu değişiklikler yoktur. Diğer hesap metninde fark yoktur.
 
 units.rs, executor.rs, error.rs yeni sınır kodudur; Datenburg kaynağı kopyası değildir. parallel.rs yalnız tasarım referansı olarak okundu. Ek edge testleri ve karşılaştırma probe/RNG kodu yeni yazıldı. Kaynak/fixture hash ve dilim doğrulaması: `python tools/equivalence/verify_sources.py`.
+
+## Aşama 3a kopya aralıkları ve uyarlamalar
+
+Kaynak kök yine `D:/MySoftware/Datenburg/rust/datenburg_accel/src/`.
+Hash tam dosyanın ham byte SHA-256'sıdır; satırlar 1 tabanlı, uçlar dahildir.
+Yukarıdaki tarihsel “Yok; statik referans” kayıtlarından aşağıdaki altı dosya
+artık bu aralıklarla kopyalanmıştır. Her kopya kendi kaynak yol/satır/hash yorumunu
+taşır. Gövdeler rustfmt dışında korunur; açık sınır farkları aşağıdadır.
+
+| Kaynak | Satırlar | Tam kaynak SHA-256 | Hedef |
+|---|---|---|---|
+| carbon_plot_coordinates.rs | 1–142 (testler dahil) | `2f8cd6847e47904caae98bcf4f781b042e038797a885c3797b46b77ecf206ebe` | core coordinates.rs; equivalence stage3a_original_coordinates.rs |
+| carbon_plot_labels.rs | 1–117 (testler dahil) | `283a777d3106a3f912d000e08beae04c4684d69bf2aac3cf74377800d1be1e6f` | core labels.rs; equivalence stage3a_original_labels.rs |
+| carbon_plot_picking.rs | 1–159 | `b9500fc743191c6670ee1c273cf73fd5c7271afd87a1d654092f0477e1046f8d` | core picking.rs; equivalence stage3a_original_picking.rs |
+| carbon_plot_navigation.rs | 6–23; 25–29 wrapper sınırı | `a2aa95e855187f290d0a5f16aaeab868bf1ca120f2c9f917e06690ce3f3a2c72` | core navigation.rs; oracle yalnız box_bounds |
+| carbon_plot_navigation_tests.rs | 1–40 | `c39564937cb49131e4ac616ec637461036576b840058317ce18bae50d953dbf9` | navigation.rs ve oracle içindeki test modülü |
+| carbon_plot_paint.rs | 4–30, 45–80, 184–189, 205–252, 253–279, 294–445 | `5ea3bb9cf0628819f64cd332a55a64646b4b41c6a742295b0acd5d9012461b2d` | core paint.rs; equivalence stage3a_original_paint.rs; stamp testi dahil |
+
+Uyarlamalar: pub(crate)→pub; picking import'u crate::paint; navigation import'u
+crate::coordinates. Projection::validate ve box_bounds hata tipi String→Error;
+iki eski validasyon metni Error::Coordinates içine konur. Box-zoom PyO3
+wrapper'ı saf Result girişine çevrildi, serde hata prefix'i değişmedi.
+Heatmap #[pyfunction] ve Python/detach wrapper alınmadı; heatmap_colors kernel'i
+public yapıldı (oracle'da yalnız pub(crate) görünürlük probu).
+
+Paint clipping için yalnız isim/dönüş sınırı değişti: typed_path çağrısı yerine
+points.to_vec(), encode_path çağrısı yerine visible döner. encode_path'in saf
+253–279 prefix'i path_elements adını ve `(elements,last_move)` dönüşünü alır;
+280–292 byte encoder alınmadı. marker_picture/tiles/path byte girişleri alınmadı.
+Paint'in kaynak gövdelerini/sırasını koruyan yerel lint istisnaları:
+type_complexity, too_many_arguments, manual_is_multiple_of, needless_range_loop,
+identity_op, items_after_test_module. Sayısal ifade veya kontrol akışı değişmedi.
+
+`extract_stage3a.py --check` altı kaynak hash'ini, tüm oracle ve production
+kopyalarını belirtilen değişikliklerle rustfmt sonrası birebir doğrular.
+Oracle tamamen kaynak PyO3 modülünü derlemek yerine saf dilimleri CarbonPlot'ta
+derler. Navigation wrapper hata oracle'ı aynı serde parse/prefix tarifini
+kullanır. Test recipes için yukarıdaki picking/overlays/heatmap Python hash'leri
+geçerlidir; Rust integration beklentileri ve seed/probe kodu yeni yazılmıştır.
+NumPy giriş üreticisi kaynak picking tarifini ve draw sırasını korur; Datenburg
+Python modüllerini import etmez. Frozen fixture hash/byte kontrolü önceki araçta
+korundu. Güncel çalıştırma kanıtı: [STAGE3A_VALIDATION.md](STAGE3A_VALIDATION.md).

@@ -71,5 +71,30 @@ Test dosyaları `tests/` altındadır. Uzun vaka adları kaynak fonksiyon adlar�
 
 ## Sınırlar ve açık aktarım işleri
 
+### Aşama 3a aktarım durumu
+
+- **Taşındı:** coordinates içindeki 3, labels içindeki 2, navigation_tests içindeki
+  4 ve saf paint stamp içindeki 1 kaynak Rust testi. Labels/navigasyon için bu
+  tablodan ayrı yeni frozen fixture oluşturulmadı.
+- **Taşındı:** picking sınır/tie, eşik/gap/ters ve dejenere viewport, source
+  replacement/mutation/style/JSON yeniden kurma, boş source ve nonfinite sorgu
+  beklentilerinin saf kısmı `crates/carbonplot-core/tests/stage3a.rs` içinde.
+  Layout cache invalidation ve NumPy transport/lifecycle bu aşamada taşınmadı;
+  yeni request için yeni PickIndex oluşturulur, eski indeks yeni request ile kullanılmaz.
+- **Taşındı:** bilinen coordinate piksel/roundtrip ve invalid domain; heatmap boş
+  shape, painter sırası/inclusive kenar/gap; ties-even/nonfinite ve 1/2/4 worker
+  byte eşitliği; marker [0,5,10] seçimi ve path gap beklentileri.
+  Qt QRectF/QColor oracle ve export/lifecycle testi çalıştırılmadı.
+- **Eşdeğerlik:** NumPy default_rng(413) tarifinin 21 veri kümesi/2079 sorgusu,
+  `tools/equivalence/generate_stage3a_inputs.py` ile geçici target girdisinden
+  Rust karşılaştırmasına verilir. Formula tabanlı Rust edge testleri bu RNG'nin
+  yerine geçtiği iddiasını taşımaz. Kanıt: `docs/STAGE3A_VALIDATION.md`.
+- **Ertelendi — ayrı Qt adaptörü:** paint `encode_path` QPainterPath/QDataStream
+  byte kodlaması (:280–292), `marker_picture` QPicture/QPIC (:82–157), bunları
+  çağıran `path`, `typed_path`, `clipped_typed_path` byte girişleri ve `tiles`.
+  Saf prefix (:253–279) nötr `path_elements`, clipping (:205–252) `clipped_points`
+  olarak core'a alındı. Qt formatı/CRC/opcode byte yazımı core'a alınmadı.
+  `stamp_markers` opak sprite üzerinde saf source-over hesabıdır; Qt codec değildir.
+
 Map SVG/DLL, font bytes, Qt pixel oracle ve UI PNG’leri saf numerik fixture sayılmadı; kopyalanmadı. Science contour/surface, axes scale ve layout/workbook testleri sonraki aşamalarda domain/host olarak ayrıca bölünecek; EXTRACTION_MAP bölüm 6–7’deki adaylar kabul edilmiş yeni golden değildir.
 RNG testlerini Rust’ta farklı generator ile yeniden üretmek parity kanıtı sayılmaz; mevcut algoritmayı koruyan harness veya ayrıca onaylanmış sabit veri aktarımı gerekir. NaN/inf/signed-zero, serde JSON ve Python transport farklılıkları göz ardı edilmez.
