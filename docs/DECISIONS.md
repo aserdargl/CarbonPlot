@@ -40,3 +40,23 @@ istisnaları kondu; algoritma değiştirilmedi.
 Datenburg dosyalarına yazılmadı, orada build/test/GUI çalıştırılmadı.
 Frozen fixture değişmedi. Desktop/pencere işi yoktur. Tam host lifecycle ve
 Qt oracle doğrulaması sonraki adaptör aşamasının kapsamındadır.
+
+## Aşama 3b — 14 Kasım 2026
+
+Analiz/metin/PCHIP, eksen planı ve ana grafik geometri kernel'leri core'a alındı.
+Layout için JSON analiz girişi PyResult yerine ortak Result kullanır; hata
+prefix'i/serde/domain response korunur. Main fallible public girişleri private
+String kernel'lerini Error::MainPlot'a eşler; axes Error::Axes, analiz
+Error::Analysis kullanır. Infallible yardımcılar yeni hata üretmez.
+
+Axes sıcaklık kataloğunu kopyalamaz; UnitResolver parametresi enjekte edilir.
+Affine'nin scale/offset bileşenleri kaynak işlem sırasıyla okunur. Hata Display
+metni eski unit_error alanına yazılır. Uyumluluk hostu eski kataloğun hata
+metinlerini ve boş birim politikasını korumalıdır; tests-only katalog oracle'ı
+CarbonPlot tools altında derlenir. Bağımsız katalog sahipliği açık kalır.
+
+Hesap gövdeleri rustfmt ve belgelenen sınırlar dışında değiştirilmedi.
+Kaynak Clippy ifadelerini korumak için analysis collapsible_if, axes
+manual_range_contains istisnaları yereldir. Kaynak diğer lint anotasyonları korunur.
+PyO3/Qt adaptörü ve layout/scene/science/workbook entegrasyonu ertelidir.
+Desktop/pencere eklenmedi. Kanıt: STAGE3B_VALIDATION.md.

@@ -1,10 +1,13 @@
 #![forbid(unsafe_code)]
 
+pub mod analysis;
+pub mod axes;
 pub mod coordinates;
 pub mod distribution;
 pub mod error;
 pub mod executor;
 pub mod labels;
+pub mod main_plot;
 pub mod navigation;
 pub mod numeric;
 pub mod paint;
@@ -12,3 +15,6 @@ pub mod picking;
 pub mod units;
 
 pub use error::{Error, Result};
+
+#[cfg(test)]
+mod test_units;

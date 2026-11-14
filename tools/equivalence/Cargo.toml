@@ -12,6 +12,10 @@ name = "stage3a"
 path = "src/stage3a.rs"
 
 [[bin]]
+name = "stage3b"
+path = "src/stage3b.rs"
+
+[[bin]]
 name = "carbonplot-stage2-equivalence"
 path = "src/main.rs"
 

@@ -42,3 +42,23 @@ ve kapsam: [STAGE3A_VALIDATION.md](../../docs/STAGE3A_VALIDATION.md).
 `extract_stage3a.py` argümansız yalnız CarbonPlot içindeki kopyaları yeniden yazar;
 `--check` kaynak hash'lerini ve rustfmt sonrası beklenen içeriği salt okunur doğrular.
 Varsayılan Cargo binary'si önceki Aşama 2 karşılaştırması olarak korunur.
+# Aşama 3b
+
+CarbonPlot kökünden:
+
+```powershell
+python -X utf8 tools/equivalence/extract_stage3b.py --check
+cargo run --locked --manifest-path tools/equivalence/Cargo.toml --bin stage3b
+cargo run --locked --release --manifest-path tools/equivalence/Cargo.toml --bin stage3b
+```
+
+Kaynak kod/hash/satır dilimleri ve sınır dönüşümleri reproducible extraction
+ile doğrulanır. `--check` dosya yazmaz. Üretim kopyalarını yeniden üretmek için
+aynı komutta `--check` kaldırılır; yalnız CarbonPlot altına yazar.
+Ara taşıma adımları: parser→analysis, grid→axes, helpers→main; her adımın
+ardından `cargo test -p carbonplot-core` çalıştırılır.
+Raw probe'lar production kaynak kopyalarının private f64 alanlarını gözler;
+public API'ler gerçek core dependency'sinden ayrıca karşılaştırılır.
+Sıcaklık hostu test projesinde derlenen orijinal katalog fonksiyonuna delege eder.
+Orijinal PyO3 extension/Qt host derlenmez veya çalıştırılmaz.
+Kanıt ve sınırlar: `docs/STAGE3B_VALIDATION.md`.

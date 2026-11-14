@@ -1657,6 +1657,36 @@ noktalı move birleştirme hesabı korunmuştur. Eski Qt byte API'si ayrı adapt
 PickIndex request'in değişmez kaynak geometrisine bağlıdır; source değiştiğinde
 host indeksi yeniden kurmalıdır. Layout cache sahibi henüz taşınmadı.
 
+## Aşama 3b: uygulanmış analiz/eksen/ana grafik API'si
+
+`analysis::carbon_plot_analyze_json(&str) -> Result<String, Error>` artık
+PyO3'süz, layout tarafından doğrudan çağrılabilen saf giriş noktasıdır.
+`carbon_plot_parse_text_json(&str) -> Result<String, Error>` ve
+`parse_clipboard_text(&str) -> Vec<Vec<String>>`, `range_text` de public'tir.
+JSON serde alanları/default'lar, çıktı string sırası ve
+`Invalid CarbonPlot request JSON: {err}` prefix'i aynıdır. Domain ok/empty/message
+sonuçları exception'a çevrilmez; `Error::Analysis(String)` Display metni taşır.
+
+`axes::compute_axis_plan(&Value, &dyn UnitResolver) -> Result<Value, Error>`
+birim sağlayıcısını açıkça alır. Sağlayıcının affine scale/offset değerleri
+kaynaktaki hesap sırasıyla kullanılır. Birim hatası önceki gibi
+`top_x.unit_error` string'ine yazılır; plan hatası haline getirilmez.
+Katalog adaptörü eski hata metnini kendi Error Display sonucunda korumalıdır.
+Boş birimi Kelvin sayma politikası da hosta aittir; core varsayım eklemez.
+`main_grid_ticks`, `main_tick_label`, `nice_ticks_with_step`,
+`shared_origin_labels`, `YBreakPlan` saf public yüzeylerdir.
+
+`main_plot::{prepare,prepare_render,rename_series}` fallible public girişleri
+`Result<_, Error>` döndürür; `Error::MainPlot(String)` eski metni korur.
+`prepare_render` `(Value, MainPaths)` döndürür; MainPaths tam kaynak/gap
+geometrisidir. `axis_titles`, `legend_style`, `restyle_markers`, `reframe`
+önceki infallible davranışlarını korur. Numeric/distribution çağrıları Aşama 2
+modüllerine bağlıdır. `Error::Axes(String)` diğer axis plan hatalarını taşır.
+İç String kernel'leri private kalır; hata politikası veya yeni validation yoktur.
+
+PyO3 exception/GIL girişleri Datenburg hostunda kalır; bu aşama Python
+adaptörünü kurmaz ve kaynak host çağrılarını değiştirmez.
+
 ## Hedef saf Rust API (derlenmeyen taslak)
 
 Aşama 2 ve 3a'da gerçekleşen sınırlar yukarıda belgelenmiştir; bu genel taslağın kalan türleri henüz uygulanmadı.

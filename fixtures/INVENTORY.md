@@ -71,6 +71,23 @@ Test dosyaları `tests/` altındadır. Uzun vaka adları kaynak fonksiyon adlar�
 
 ## Sınırlar ve açık aktarım işleri
 
+### Aşama 3b aktarım durumu
+
+- `analysis.rs`: altı kaynak Rust testi; `axes.rs`: dokuz kaynak Rust testi
+  (sıcaklık testleri test-only resolver alır). Main kaynak dosyasında Rust testi yoktur.
+- `tests/stage3b.rs`: all_types histogramın dört NumPy auto örneği; box/violin
+  tam örnek quartile/outlier/KDE/source_index; sample SD, büyük origin fit,
+  gap/error/band, cached marker, zero-origin/zero-span/overflow span,
+  multiplier tick ve XYZ measured wire/rotation saf beklentileri taşındı.
+- Axes scale testlerinin saf manual break/invalid note, bağımsız log Y2 ve
+  top-X mod beklentileri ek integration testinde; auto break, Y2, log/minor/
+  superscript/reverse ve gerçek sıcaklık pozisyonları kaynak unit testlerinde.
+  Qt hit mapping, SVG, widget, ayar ve cache lifecycle testleri hostta kaldı.
+- Yeni frozen fixture/golden üretilmedi veya değiştirilmedi. Histogram
+  literal referansları NumPy 2.5.4 `histogram(..., bins="auto")` ile kontrol edildi;
+  kaynakta belirtilen 1e-13 toleransı korunur. Bit/string eşdeğerliği ayrı oracle
+  aracındadır: `docs/STAGE3B_VALIDATION.md`.
+
 ### Aşama 3a aktarım durumu
 
 - **Taşındı:** coordinates içindeki 3, labels içindeki 2, navigation_tests içindeki

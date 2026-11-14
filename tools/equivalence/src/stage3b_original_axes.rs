@@ -1,0 +1,1500 @@
+#![allow(dead_code)]
+// Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_axes.rs:1-101
+// Source file SHA-256: fa7da28aa8fd35298e3da67e690b350581e8f65b5e9b26c299205d3df3a222b6
+//! Advanced scientific axis & scale planning for CarbonPlot:
+//! - Broken linear Y axis (`none`, `auto` outlier-gap detection, `manual` `[start, end]`)
+//! - Dual Y axis (`Y1` left + `Y2` right with independent linear/log domain & ticks)
+//! - Secondary Top X axis (`K <-> °C`, `Arrhenius 1000/T`, `1/X`, `linear a*X + b`)
+//! - Logarithmic X / Y / Y2 with `2..9` decade minor ticks & `10^n` superscripts
+//! - Reversed X and Y coordinate orientations
+
+use serde_json::{json, Value};
+use std::collections::HashSet;
+
+const MIN_TOP_TICK_SPACING_NORM: f64 = 0.075;
+
+/// The left Y zero owns a shared bottom-left origin. Keep separate zeros
+/// when panning/reversal places them on different parts of the frame.
+pub(crate) fn shared_origin_labels(x: [f64; 4], y: [f64; 4]) -> bool {
+    if !x.iter().chain(y.iter()).all(|v| v.is_finite()) {
+        return false;
+    }
+    let gap = x[0] + x[2] / 2. - (y[0] + y[2]);
+    let vertical_gap = x[1] - (y[1] + y[3] / 2.);
+    (0. ..=20.).contains(&gap) && vertical_gap.abs() <= x[3].max(y[3])
+}
+
+pub(crate) fn main_tick_label(value: f64, power: i32, digits: usize) -> String {
+    let scaled = value / 10_f64.powi(power.clamp(-300, 300));
+    if !scaled.is_finite() {
+        return String::new();
+    }
+    if scaled == 0. {
+        return "0".into();
+    }
+    // A nonzero coordinate must never become another origin label. This also
+    // applies after a user-selected axis multiplier scales ordinary values down.
+    if scaled.abs() < 1e-6 {
+        return format!("{scaled:.3e}");
+    }
+    let rounded = scaled.round_ties_even();
+    if rounded != 0. && (scaled - rounded).abs() <= (scaled.abs() * 1e-9).max(1e-9) {
+        return if rounded == 0. {
+            "0".into()
+        } else {
+            format!("{rounded:.0}")
+        };
+    }
+    let digits = if digits == 0 { 2 } else { digits.clamp(1, 8) };
+    let exponent = scaled.abs().log10().floor() as i32;
+    let decimals = if scaled.abs() >= 1. {
+        digits as i32 - exponent - 1
+    } else {
+        digits as i32 + exponent.abs()
+    }
+    .clamp(0, 8) as usize;
+    let text = format!("{scaled:.decimals$}");
+    let text = if text.contains('.') {
+        text.trim_end_matches('0').trim_end_matches('.')
+    } else {
+        &text
+    };
+    if text == "-0" {
+        "0".into()
+    } else {
+        text.into()
+    }
+}
+
+/// Main application Grid X/Y values are target counts, not physical spacing.
+/// Keep its balanced density and 1/2/2.5/5 spacing semantics independent of
+/// the standalone Carbon workspace's explicit-step controls.
+pub(crate) fn main_grid_ticks(
+    config: &Value,
+    axis: &str,
+    minimum: f64,
+    maximum: f64,
+    width: f64,
+    height: f64,
+) -> (Vec<f64>, Vec<f64>) {
+    if !matches!(axis, "x" | "y")
+        || !minimum.is_finite()
+        || !maximum.is_finite()
+        || maximum <= minimum
+        || !(maximum - minimum).is_finite()
+    {
+        return (Vec::new(), Vec::new());
+    }
+    let size = |v: f64| if v.is_finite() && v > 0. { v } else { 1. };
+    let (width, height) = (size(width), size(height));
+    let bounded = |v: f64| v.clamp(1., 250.);
+    let positive = |key: &str| {
+        config[key]
+            .as_f64()
+            .filter(|v| v.is_finite() && *v > 0.)
+            .map(bounded)
+    };
+    let (x, y) = match (positive("x_tick"), positive("y_tick")) {
+        (Some(x), Some(y)) => (x, y),
+        (Some(x), None) => (x, bounded(x * height / width)),
+        (None, Some(y)) => (bounded(y * width / height), y),
+        _ => (bounded(width / 100.), bounded(height / 100.)),
+    };
+    let proportional = config["grid_proportional"] == true;
+    let target = if proportional {
+        config[format!("{axis}_grid_divisions")]
+            .as_f64()
+            .unwrap_or(5.)
+            .clamp(1., 250.)
+            .round()
+    } else if axis == "x" {
+        x
+    } else {
+        y
+    };
+    let raw = (maximum - minimum) / target;
+    let step = if proportional {
+        raw
+    } else {
+        let base = 10_f64.powf(raw.log10().floor());
+        let fraction = raw / base;
+        let mut best: f64 = 1.;
+        for nice in [2., 2.5, 5., 10.] {
+            if (fraction - nice).abs() < (fraction - best).abs() {
+                best = nice;
+            }
+        }
+        best * base
+    };
+    if !step.is_finite() || step <= 0. {
+        return (Vec::new(), Vec::new());
+    }
+    let first = if proportional {
+        minimum
+    } else {
+        (minimum / step).floor() * step
+    };
+    let count = ((maximum - first) / step).ceil().min(1000.) as usize;
+    let divisions = |key: &str| config[key].as_u64().unwrap_or(0).min(50) as usize;
+    let (sx, sy) = (
+        divisions("x_grid_subdivisions"),
+        divisions("y_grid_subdivisions"),
+    );
+    let subdivisions = match (sx, sy) {
+        (0, 0) => 1,
+        (x, 0) => x,
+        (0, y) => y,
+        (x, y) => {
+            if axis == "x" {
+                x
+            } else {
+                y
+            }
+        }
+    };
+    let mut major = Vec::new();
+    let mut minor = Vec::new();
+    let tolerance = step * 1e-10;
+    for i in 0..=count {
+        let value = if proportional && i == target as usize {
+            maximum
+        } else {
+            first + i as f64 * step
+        };
+        if value >= minimum - tolerance && value <= maximum + tolerance {
+            let value = value.clamp(minimum, maximum);
+            if major.last().is_none_or(|previous| *previous != value) {
+                major.push(value);
+            }
+        }
+        for sub in 1..=subdivisions {
+            let value = value + step * sub as f64 / (subdivisions + 1) as f64;
+            if value > minimum && value < maximum {
+                minor.push(value);
+            }
+        }
+    }
+    (major, minor)
+}
+
+// Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_axes.rs:102-663
+// Source file SHA-256: fa7da28aa8fd35298e3da67e690b350581e8f65b5e9b26c299205d3df3a222b6
+#[derive(Clone, Debug)]
+struct PointSample {
+    x: Option<f64>,
+    y: f64,
+    col_index: usize,
+    err_low: Option<f64>,
+    err_high: Option<f64>,
+}
+
+#[derive(Clone, Debug)]
+struct SeriesSample {
+    name: String,
+    points: Vec<PointSample>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct YBreakPlan {
+    pub start: f64,
+    pub end: f64,
+    pub lower_fraction: f64,
+    pub gap_fraction: f64,
+}
+
+impl YBreakPlan {
+    pub fn upper_fraction(self) -> f64 {
+        (1.0 - self.lower_fraction - self.gap_fraction).max(0.05)
+    }
+
+    pub fn map_norm(self, y: f64, y_min: f64, y_max: f64) -> f64 {
+        let lower_span = (self.start - y_min).max(1e-12);
+        let break_span = (self.end - self.start).max(1e-12);
+        let upper_span = (y_max - self.end).max(1e-12);
+        let upper_frac = self.upper_fraction();
+        if y <= self.start {
+            self.lower_fraction * ((y - y_min) / lower_span)
+        } else if y >= self.end {
+            self.lower_fraction + self.gap_fraction + upper_frac * ((y - self.end) / upper_span)
+        } else {
+            self.lower_fraction + self.gap_fraction * ((y - self.start) / break_span)
+        }
+    }
+}
+
+fn nice_step(span: f64, target_count: usize) -> (f64, u32) {
+    let span = if span.is_finite() && span > 0.0 {
+        span
+    } else {
+        1.0
+    };
+    let rough = span / (target_count.max(2) as f64 - 1.0).max(1.0);
+    let exp = rough.log10().floor();
+    let base = 10_f64.powf(exp);
+    let frac = rough / base;
+    let (nice_frac, sub_divs) = if frac <= 1.5 {
+        (1.0, 5)
+    } else if frac <= 3.2 {
+        (2.0, 4)
+    } else if frac <= 7.0 {
+        (5.0, 5)
+    } else {
+        (10.0, 5)
+    };
+    (nice_frac * base, sub_divs)
+}
+
+pub(crate) fn nice_ticks_with_step(lo: f64, hi: f64, target_count: usize) -> (Vec<f64>, f64, u32) {
+    if !lo.is_finite() || !hi.is_finite() {
+        return (vec![0.0, 1.0], 1.0, 5);
+    }
+    if (hi - lo).abs() < 1e-12 {
+        return (vec![lo], 1.0, 5);
+    }
+    let (a, b) = if lo < hi { (lo, hi) } else { (hi, lo) };
+    let (step, sub_divs) = nice_step(b - a, target_count);
+    if !step.is_finite() || step <= 0.0 {
+        return (vec![a, b], 1.0, 5);
+    }
+    let start = (a / step).floor() * step;
+    let mut ticks = Vec::new();
+    let mut cur = start;
+    let mut guard = 0usize;
+    while cur <= b + step * 0.5001 && guard < 64 {
+        let cleaned = if cur.abs() < step * 1e-9 { 0.0 } else { cur };
+        ticks.push(cleaned);
+        cur += step;
+        guard += 1;
+    }
+    if ticks.is_empty() {
+        ticks.push(a);
+        ticks.push(b);
+    }
+    (ticks, step, sub_divs)
+}
+
+fn format_number(val: f64) -> String {
+    if !val.is_finite() {
+        return "—".into();
+    }
+    let abs_v = val.abs();
+    if abs_v == 0.0 || abs_v < 1e-13 {
+        return "0".into();
+    }
+    if abs_v >= 1_000_000.0 || abs_v < 1e-3 {
+        let raw = format!("{val:.2e}");
+        return raw
+            .replace("e+0", "e")
+            .replace("e+", "e")
+            .replace("e-0", "e-");
+    }
+    if (val - val.round()).abs() < 1e-9 && abs_v < 1_000_000.0 {
+        return format!("{}", val.round() as i64);
+    }
+    let formatted = if abs_v >= 100.0 {
+        format!("{val:.1}")
+    } else if abs_v >= 1.0 {
+        format!("{val:.2}")
+    } else {
+        format!("{val:.3}")
+    };
+    formatted
+        .trim_end_matches('0')
+        .trim_end_matches('.')
+        .to_string()
+}
+
+fn superscript_int(exp: i32) -> String {
+    let text = exp.to_string();
+    text.chars()
+        .map(|ch| match ch {
+            '-' => '⁻',
+            '0' => '⁰',
+            '1' => '¹',
+            '2' => '²',
+            '3' => '³',
+            '4' => '⁴',
+            '5' => '⁵',
+            '6' => '⁶',
+            '7' => '⁷',
+            '8' => '⁸',
+            '9' => '⁹',
+            other => other,
+        })
+        .collect()
+}
+
+fn format_log_decade(exp: i32, coeff: u32, use_superscript: bool) -> String {
+    if use_superscript {
+        if coeff == 1 {
+            format!("10{}", superscript_int(exp))
+        } else {
+            format!("{coeff}×10{}", superscript_int(exp))
+        }
+    } else {
+        let value = (coeff as f64) * 10_f64.powi(exp);
+        format_number(value)
+    }
+}
+
+fn build_log_ticks(
+    d_min: f64,
+    d_max: f64,
+    reverse: bool,
+    use_superscript: bool,
+) -> (Vec<Value>, Vec<f64>) {
+    let span = (d_max - d_min).max(1e-9);
+    let lo_exp = d_min.floor() as i32;
+    let hi_exp = d_max.ceil() as i32;
+    let mut major = Vec::new();
+    let mut minor = Vec::new();
+
+    let norm_of = |t: f64| -> f64 {
+        let u = (t - d_min) / span;
+        if reverse {
+            1.0 - u
+        } else {
+            u
+        }
+    };
+
+    let decade_step = if (hi_exp - lo_exp) > 12 {
+        (((hi_exp - lo_exp) as f64) / 8.0).ceil() as i32
+    } else {
+        1
+    };
+
+    for exp in lo_exp..=hi_exp {
+        if decade_step == 1 || (exp - lo_exp) % decade_step == 0 {
+            let pos = exp as f64;
+            if pos >= d_min - 1e-7 && pos <= d_max + 1e-7 {
+                let n = norm_of(pos).clamp(0.0, 1.0);
+                major.push(json!({
+                    "value": 10_f64.powi(exp),
+                    "coord": pos,
+                    "norm": n,
+                    "label": format_log_decade(exp, 1, use_superscript),
+                }));
+            }
+        }
+        if (hi_exp - lo_exp) <= 14 {
+            for mult in 2..=9u32 {
+                let pos = exp as f64 + (mult as f64).log10();
+                if pos > d_min + 1e-7 && pos < d_max - 1e-7 {
+                    minor.push(norm_of(pos));
+                }
+            }
+        }
+    }
+
+    // When zoomed into fewer than 2 integer decades, enrich major labels with 2 & 5 multiples.
+    if major.len() < 2 && (hi_exp - lo_exp) <= 3 {
+        major.clear();
+        for exp in (lo_exp - 1)..=hi_exp {
+            for mult in [1u32, 2, 5] {
+                let pos = exp as f64 + (mult as f64).log10();
+                if pos >= d_min - 1e-7 && pos <= d_max + 1e-7 {
+                    let n = norm_of(pos).clamp(0.0, 1.0);
+                    let val = (mult as f64) * 10_f64.powi(exp);
+                    let label = if mult == 1 {
+                        format_log_decade(exp, 1, use_superscript)
+                    } else if (-2..=4).contains(&exp) {
+                        format_number(val)
+                    } else {
+                        format_log_decade(exp, mult, use_superscript)
+                    };
+                    major.push(json!({
+                        "value": val,
+                        "coord": pos,
+                        "norm": n,
+                        "label": label,
+                    }));
+                }
+            }
+        }
+    }
+
+    (major, minor)
+}
+
+fn build_linear_ticks(
+    lo: f64,
+    hi: f64,
+    target_count: usize,
+    reverse: bool,
+    include_minor: bool,
+) -> (Vec<Value>, Vec<f64>) {
+    let span = (hi - lo).max(1e-12);
+    let (raw_ticks, step, sub_divs) = nice_ticks_with_step(lo, hi, target_count);
+    let norm_of = |v: f64| -> f64 {
+        let u = (v - lo) / span;
+        if reverse {
+            1.0 - u
+        } else {
+            u
+        }
+    };
+
+    let mut major = Vec::new();
+    for &t in &raw_ticks {
+        if t >= lo - span * 1e-5 && t <= hi + span * 1e-5 {
+            major.push(json!({
+                "value": t,
+                "coord": t,
+                "norm": norm_of(t).clamp(0.0, 1.0),
+                "label": format_number(t),
+            }));
+        }
+    }
+    if major.is_empty() {
+        for (t, n) in [
+            (lo, if reverse { 1.0 } else { 0.0 }),
+            (hi, if reverse { 0.0 } else { 1.0 }),
+        ] {
+            major.push(json!({
+                "value": t,
+                "coord": t,
+                "norm": n,
+                "label": format_number(t),
+            }));
+        }
+    }
+
+    let mut minor = Vec::new();
+    if include_minor && step.is_finite() && step > 0.0 && sub_divs >= 2 {
+        let first_base = (lo / step).floor() * step;
+        let count = (((hi - first_base) / step).ceil() as usize).min(64);
+        for i in 0..=count {
+            let base = first_base + (i as f64) * step;
+            for sub in 1..sub_divs {
+                let pos = base + step * (sub as f64) / (sub_divs as f64);
+                if pos > lo + span * 1e-5 && pos < hi - span * 1e-5 {
+                    minor.push(norm_of(pos));
+                }
+            }
+        }
+    }
+
+    (major, minor)
+}
+
+fn compute_y_domain(values: &[f64], chart_type: &str, use_log: bool) -> ([f64; 2], usize) {
+    if use_log {
+        let mut omitted = 0usize;
+        let mut pos = Vec::new();
+        for &v in values {
+            if v.is_finite() {
+                if v > 0.0 {
+                    pos.push(v);
+                } else {
+                    omitted += 1;
+                }
+            }
+        }
+        if pos.is_empty() {
+            return ([0.0, 3.0], omitted);
+        }
+        let min_v = pos.iter().copied().fold(f64::INFINITY, f64::min);
+        let max_v = pos.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        let mut y_min = min_v.log10().floor();
+        let mut y_max = max_v.log10().ceil();
+        if (y_max - y_min) < 1.0 {
+            y_min -= 0.5;
+            y_max += 0.5;
+        } else {
+            y_min -= 0.12;
+            y_max += 0.18;
+        }
+        return ([y_min, y_max], omitted);
+    }
+
+    let finite: Vec<f64> = values.iter().copied().filter(|v| v.is_finite()).collect();
+    if finite.is_empty() {
+        return ([0.0, 1.0], 0);
+    }
+    let raw_min = finite.iter().copied().fold(f64::INFINITY, f64::min);
+    let raw_max = finite.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let mut y_min =
+        if raw_min >= 0.0 || matches!(chart_type, "grouped_bar" | "stacked_bar" | "area") {
+            0.0_f64.min(raw_min)
+        } else {
+            raw_min
+        };
+    let mut y_max = raw_max;
+    if (y_max - y_min).abs() < 1e-12 {
+        let delta = y_max.abs().max(1.0) * 0.2;
+        if y_min == 0.0 {
+            y_max = delta;
+        } else {
+            y_min -= delta;
+            y_max += delta;
+        }
+    } else {
+        let span = y_max - y_min;
+        y_max += span * 0.08;
+        if y_min < 0.0 {
+            y_min -= span * 0.06;
+        }
+    }
+    ([y_min, y_max], 0)
+}
+
+fn round_up_clean(val: f64, ref_span: f64) -> f64 {
+    let (step, _) = nice_step(ref_span.max(1e-9), 6);
+    let half = (step * 0.5).max(1e-12);
+    (val / half).ceil() * half
+}
+
+fn round_down_clean(val: f64, ref_span: f64) -> f64 {
+    let (step, _) = nice_step(ref_span.max(1e-9), 6);
+    let half = (step * 0.5).max(1e-12);
+    (val / half).floor() * half
+}
+
+fn detect_auto_y_break(values: &[f64], y_min: f64, y_max: f64) -> Option<(YBreakPlan, [f64; 2])> {
+    let mut inside: Vec<f64> = values
+        .iter()
+        .copied()
+        .filter(|v| v.is_finite() && *v >= y_min && *v <= y_max)
+        .collect();
+    if inside.len() < 3 {
+        return None;
+    }
+    inside.sort_by(f64::total_cmp);
+    let total_span = y_max - y_min;
+    if !total_span.is_finite() || total_span <= 0.0 {
+        return None;
+    }
+
+    // Find the largest interior gap across sorted data points.
+    let mut best_idx = None;
+    let mut best_gap = 0.0_f64;
+    for i in 0..(inside.len() - 1) {
+        let low_val = inside[i];
+        let high_val = inside[i + 1];
+        let gap = high_val - low_val;
+        // Require a meaningful lower cluster above y_min so [0, 0, 0, 100] doesn't break at 0.
+        if low_val <= y_min + total_span * 0.015 {
+            continue;
+        }
+        if gap > best_gap {
+            best_gap = gap;
+            best_idx = Some(i);
+        }
+    }
+
+    let split = best_idx?;
+    if best_gap < total_span * 0.38 {
+        return None;
+    }
+
+    let low_max = inside[split];
+    let high_min = inside[split + 1];
+    let high_max = *inside.last().unwrap();
+    let lower_span = (low_max - y_min).max(1e-9);
+    let upper_data_span = (high_max - high_min)
+        .max(high_max.abs() * 0.06)
+        .max(lower_span * 0.25);
+
+    let desired_start = low_max + (lower_span * 0.14).min(best_gap * 0.22);
+    let mut break_start = round_up_clean(desired_start, lower_span);
+    if break_start <= low_max || break_start >= low_max + best_gap * 0.45 {
+        break_start = low_max + (lower_span * 0.12).min(best_gap * 0.25);
+    }
+
+    let desired_end = high_min - (upper_data_span * 0.35).min(best_gap * 0.25);
+    let mut break_end = round_down_clean(desired_end, upper_data_span);
+    if break_end >= high_min || break_end <= break_start + best_gap * 0.15 {
+        break_end = high_min - (best_gap * 0.12).min(upper_data_span * 0.30);
+    }
+
+    if !(y_min < break_start && break_start < break_end && break_end < high_max) {
+        return None;
+    }
+
+    // Refine y_max so the upper band has comfortable headroom proportional to the upper segment,
+    // rather than 8% of the un-broken span (which can look excessive above a narrow upper band).
+    let refined_upper_span = (high_max - break_end).max(1e-9);
+    let refined_y_max = round_up_clean(high_max + refined_upper_span * 0.22, refined_upper_span)
+        .max(high_max + refined_upper_span * 0.12);
+
+    let lower_count = split + 1;
+    let total_count = inside.len();
+    let point_share = (lower_count as f64) / (total_count as f64);
+    let gap_fraction = 0.065;
+    let raw_lower_share = (0.5 * 0.52 + 0.5 * point_share).clamp(0.32, 0.70);
+    let lower_fraction = (1.0 - gap_fraction) * raw_lower_share;
+
+    Some((
+        YBreakPlan {
+            start: break_start,
+            end: break_end,
+            lower_fraction,
+            gap_fraction,
+        },
+        [y_min, refined_y_max],
+    ))
+}
+
+fn build_broken_y_ticks(
+    y_min: f64,
+    y_max: f64,
+    plan: YBreakPlan,
+    reverse: bool,
+    include_minor: bool,
+) -> (Vec<Value>, Vec<f64>) {
+    let norm_of = |v: f64| -> f64 {
+        let u = plan.map_norm(v, y_min, y_max);
+        if reverse {
+            1.0 - u
+        } else {
+            u
+        }
+    };
+
+    let lower_target = if plan.lower_fraction >= 0.50 { 5 } else { 4 };
+    let upper_target = if plan.upper_fraction() >= 0.40 { 4 } else { 3 };
+
+    let (low_raw, low_step, low_sub) = nice_ticks_with_step(y_min, plan.start, lower_target);
+    let (high_raw, high_step, high_sub) = nice_ticks_with_step(plan.end, y_max, upper_target);
+
+    let mut major = Vec::new();
+    let lower_span = (plan.start - y_min).max(1e-12);
+    for &t in &low_raw {
+        // Keep ticks inside [y_min, break_start], leaving a tiny clearance before the slash mark.
+        if t >= y_min - lower_span * 1e-4 && t <= plan.start - lower_span * 0.03 {
+            major.push(json!({
+                "value": t,
+                "coord": t,
+                "norm": norm_of(t).clamp(0.0, 1.0),
+                "segment": "lower",
+                "label": format_number(t),
+            }));
+        }
+    }
+    if major.is_empty() {
+        major.push(json!({
+            "value": y_min,
+            "coord": y_min,
+            "norm": norm_of(y_min).clamp(0.0, 1.0),
+            "segment": "lower",
+            "label": format_number(y_min),
+        }));
+    }
+
+    let upper_span = (y_max - plan.end).max(1e-12);
+    let mut upper_added = 0usize;
+    for &t in &high_raw {
+        if t >= plan.end + upper_span * 0.04 && t <= y_max + upper_span * 1e-4 {
+            major.push(json!({
+                "value": t,
+                "coord": t,
+                "norm": norm_of(t).clamp(0.0, 1.0),
+                "segment": "upper",
+                "label": format_number(t),
+            }));
+            upper_added += 1;
+        }
+    }
+    if upper_added == 0 {
+        let mid = 0.5 * (plan.end + y_max);
+        major.push(json!({
+            "value": mid,
+            "coord": mid,
+            "norm": norm_of(mid).clamp(0.0, 1.0),
+            "segment": "upper",
+            "label": format_number(mid),
+        }));
+    }
+
+    let mut minor = Vec::new();
+    if include_minor {
+        if low_step > 0.0 && low_sub >= 2 {
+            let first = (y_min / low_step).floor() * low_step;
+            let count = (((plan.start - first) / low_step).ceil() as usize).min(48);
+            for i in 0..=count {
+                let base = first + (i as f64) * low_step;
+                for sub in 1..low_sub {
+                    let pos = base + low_step * (sub as f64) / (low_sub as f64);
+                    if pos > y_min + lower_span * 1e-4 && pos < plan.start - lower_span * 0.02 {
+                        minor.push(norm_of(pos));
+                    }
+                }
+            }
+        }
+        if high_step > 0.0 && high_sub >= 2 {
+            let first = (plan.end / high_step).floor() * high_step;
+            let count = (((y_max - first) / high_step).ceil() as usize).min(48);
+            for i in 0..=count {
+                let base = first + (i as f64) * high_step;
+                for sub in 1..high_sub {
+                    let pos = base + high_step * (sub as f64) / (high_sub as f64);
+                    if pos > plan.end + upper_span * 0.02 && pos < y_max - upper_span * 1e-4 {
+                        minor.push(norm_of(pos));
+                    }
+                }
+            }
+        }
+    }
+
+    (major, minor)
+}
+
+#[allow(clippy::too_many_arguments)]
+// Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_axes.rs:664-927
+// Source file SHA-256: fa7da28aa8fd35298e3da67e690b350581e8f65b5e9b26c299205d3df3a222b6
+fn build_top_x_axis(
+    mode: &str,
+    scale: f64,
+    offset: f64,
+    custom_title: &str,
+    x_unit: &str,
+    lang: &str,
+    x_domain: [f64; 2],
+    use_log_x: bool,
+    reverse_x: bool,
+    include_minor: bool,
+) -> Value {
+    if mode == "none" {
+        return json!({
+            "active": false,
+            "mode": "none",
+            "label": "",
+            "ticks": [],
+            "minor_ticks": [],
+        });
+    }
+
+    // Physical primary X range visible in the plot window.
+    let raw_x0 = if use_log_x {
+        10_f64.powf(x_domain[0])
+    } else {
+        x_domain[0]
+    };
+    let raw_x1 = if use_log_x {
+        10_f64.powf(x_domain[1])
+    } else {
+        x_domain[1]
+    };
+    let (phys_lo, phys_hi) = if raw_x0 <= raw_x1 {
+        (raw_x0, raw_x1)
+    } else {
+        (raw_x1, raw_x0)
+    };
+    let domain_span = (x_domain[1] - x_domain[0]).max(1e-12);
+
+    let norm_from_phys_x = |x_val: f64| -> Option<f64> {
+        if !x_val.is_finite() {
+            return None;
+        }
+        let coord = if use_log_x {
+            if x_val <= 0.0 {
+                return None;
+            }
+            x_val.log10()
+        } else {
+            x_val
+        };
+        if coord < x_domain[0] - domain_span * 1e-5 || coord > x_domain[1] + domain_span * 1e-5 {
+            return None;
+        }
+        let u = ((coord - x_domain[0]) / domain_span).clamp(0.0, 1.0);
+        Some(if reverse_x { 1.0 - u } else { u })
+    };
+
+    let mut candidate_ticks: Vec<(f64, f64, String)> = Vec::new();
+    let mut minor_norms: Vec<f64> = Vec::new();
+    let default_label: String;
+
+    // Temperature modes resolve the X unit through the shared unit catalog.
+    let (temp_slope, temp_offset) = if matches!(mode, "celsius_kelvin" | "arrhenius") {
+        match crate::graphcalc_worksheet::units::temperature_unit_kelvin_affine(x_unit) {
+            Ok(affine) => affine,
+            Err(message) => {
+                return json!({
+                    "active": false,
+                    "mode": mode,
+                    "label": "",
+                    "ticks": [],
+                    "minor_ticks": [],
+                    "unit_error": message,
+                });
+            }
+        }
+    } else {
+        (1.0, 0.0)
+    };
+
+    match mode {
+        "celsius_kelvin" => {
+            let from_c = (temp_slope - 1.0).abs() > 1e-12 || temp_offset != 0.0;
+            // Non-Kelvin axes show Kelvin (K = slope * x + offset); Kelvin axes show Celsius.
+            let (aff_a, aff_b) = if from_c {
+                (temp_slope, temp_offset)
+            } else {
+                let (_, celsius_offset) =
+                    crate::graphcalc_worksheet::units::temperature_unit_kelvin_affine("°C")
+                        .unwrap_or((1.0, 0.0));
+                (1.0, -celsius_offset)
+            };
+            default_label = if from_c {
+                if lang == "EN" {
+                    "Temperature (K)".into()
+                } else {
+                    "Sıcaklık (K)".into()
+                }
+            } else if lang == "EN" {
+                "Temperature (°C)".into()
+            } else {
+                "Sıcaklık (°C)".into()
+            };
+            let u_lo = aff_a * phys_lo + aff_b;
+            let u_hi = aff_a * phys_hi + aff_b;
+            let (ticks, step, sub_divs) = nice_ticks_with_step(u_lo, u_hi, 6);
+            for u_val in ticks {
+                let x_val = (u_val - aff_b) / aff_a;
+                if let Some(norm) = norm_from_phys_x(x_val) {
+                    candidate_ticks.push((norm, u_val, format_number(u_val)));
+                }
+            }
+            if include_minor && step > 0.0 && sub_divs >= 2 {
+                let first = (u_lo.min(u_hi) / step).floor() * step;
+                let count = (((u_lo.max(u_hi) - first) / step).ceil() as usize).min(48);
+                for i in 0..=count {
+                    let base = first + (i as f64) * step;
+                    for sub in 1..sub_divs {
+                        let u_val = base + step * (sub as f64) / (sub_divs as f64);
+                        if let Some(norm) = norm_from_phys_x((u_val - aff_b) / aff_a) {
+                            if norm > 0.002 && norm < 0.998 {
+                                minor_norms.push(norm);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        "arrhenius" => {
+            default_label = "1000 / T (K⁻¹)".into();
+            let k_lo = (temp_slope * phys_lo + temp_offset).max(1.0);
+            let k_hi = temp_slope * phys_hi + temp_offset;
+            if k_hi > k_lo + 1e-6 {
+                let u_min = 1000.0 / k_hi;
+                let u_max = 1000.0 / k_lo;
+                let (ticks, _, _) = nice_ticks_with_step(u_min, u_max, 6);
+                for u_val in ticks {
+                    if u_val > 1e-9 {
+                        let x_val = ((1000.0 / u_val) - temp_offset) / temp_slope;
+                        if let Some(norm) = norm_from_phys_x(x_val) {
+                            candidate_ticks.push((norm, u_val, format_number(u_val)));
+                        }
+                    }
+                }
+            }
+        }
+        "reciprocal" => {
+            default_label = "1 / X".into();
+            // Choose the wider positive or negative sub-interval that avoids zero.
+            let pos_span = if phys_hi > 0.0 {
+                phys_hi - phys_lo.max(1e-9)
+            } else {
+                0.0
+            };
+            let neg_span = if phys_lo < 0.0 {
+                phys_hi.min(-1e-9) - phys_lo
+            } else {
+                0.0
+            };
+            let interval = if pos_span >= neg_span && pos_span > 0.0 {
+                let a = phys_lo.max((phys_hi * 0.02).max(1e-9));
+                (a < phys_hi).then_some((a, phys_hi))
+            } else if neg_span > 0.0 {
+                let b = phys_hi.min((phys_lo * 0.02).min(-1e-9));
+                (phys_lo < b).then_some((phys_lo, b))
+            } else {
+                None
+            };
+            if let Some((a, b)) = interval {
+                let u0 = 1.0 / b;
+                let u1 = 1.0 / a;
+                let (ticks, _, _) = nice_ticks_with_step(u0.min(u1), u0.max(u1), 6);
+                for u_val in ticks {
+                    if u_val.abs() > 1e-12 {
+                        let x_val = 1.0 / u_val;
+                        if let Some(norm) = norm_from_phys_x(x_val) {
+                            candidate_ticks.push((norm, u_val, format_number(u_val)));
+                        }
+                    }
+                }
+            }
+        }
+        "linear" => {
+            let a = if scale.is_finite() && scale.abs() > 1e-12 {
+                scale
+            } else {
+                1.0
+            };
+            let b = if offset.is_finite() { offset } else { 0.0 };
+            default_label = if b.abs() < 1e-12 {
+                format!("{}·X", format_number(a))
+            } else if b > 0.0 {
+                format!("{}·X + {}", format_number(a), format_number(b))
+            } else {
+                format!("{}·X - {}", format_number(a), format_number(b.abs()))
+            };
+            let u0 = a * phys_lo + b;
+            let u1 = a * phys_hi + b;
+            let (ticks, step, sub_divs) = nice_ticks_with_step(u0.min(u1), u0.max(u1), 6);
+            for u_val in ticks {
+                let x_val = (u_val - b) / a;
+                if let Some(norm) = norm_from_phys_x(x_val) {
+                    candidate_ticks.push((norm, u_val, format_number(u_val)));
+                }
+            }
+            if include_minor && step > 0.0 && sub_divs >= 2 {
+                let first = (u0.min(u1) / step).floor() * step;
+                let count = (((u0.max(u1) - first) / step).ceil() as usize).min(48);
+                for i in 0..=count {
+                    let base = first + (i as f64) * step;
+                    for sub in 1..sub_divs {
+                        let u_val = base + step * (sub as f64) / (sub_divs as f64);
+                        if let Some(norm) = norm_from_phys_x((u_val - b) / a) {
+                            if norm > 0.002 && norm < 0.998 {
+                                minor_norms.push(norm);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        _ => {
+            return json!({
+                "active": false,
+                "mode": "none",
+                "label": "",
+                "ticks": [],
+                "minor_ticks": [],
+            });
+        }
+    }
+
+    // Sort left-to-right on screen and prune ticks that crowd nonlinearly (e.g. 1000/T).
+    candidate_ticks.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut filtered = Vec::new();
+    let mut last_norm: Option<f64> = None;
+    for (norm, u_val, label) in candidate_ticks {
+        if last_norm.is_none_or(|prev| (norm - prev).abs() >= MIN_TOP_TICK_SPACING_NORM) {
+            filtered.push(json!({
+                "value": u_val,
+                "norm": norm,
+                "label": label,
+            }));
+            last_norm = Some(norm);
+        }
+    }
+
+    let resolved_label = if !custom_title.trim().is_empty() {
+        custom_title.trim().to_string()
+    } else {
+        default_label
+    };
+
+    json!({
+        "active": !filtered.is_empty(),
+        "mode": mode,
+        "label": resolved_label,
+        "ticks": filtered,
+        "minor_ticks": minor_norms,
+    })
+}
+
+// Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_axes.rs:928-1417
+// Source file SHA-256: fa7da28aa8fd35298e3da67e690b350581e8f65b5e9b26c299205d3df3a222b6
+pub(crate) fn compute_axis_plan(request: &Value) -> Result<Value, String> {
+    let chart_type = request["chart_type"].as_str().unwrap_or("line_markers");
+    let x_is_numeric = request["x_is_numeric"].as_bool().unwrap_or(false);
+    let x_unit = request["x_unit"].as_str().unwrap_or("");
+    let lang = request["lang"].as_str().unwrap_or("TR");
+    let nice_x_ticks = request["nice_x_ticks"].as_bool().unwrap_or(false);
+
+    let log_x = request["log_x"].as_bool().unwrap_or(false);
+    let log_y = request["log_y"].as_bool().unwrap_or(false);
+    let log_y2 = request["log_y2"].as_bool().unwrap_or(false);
+    let reverse_x = request["reverse_x"].as_bool().unwrap_or(false);
+    let reverse_y = request["reverse_y"].as_bool().unwrap_or(false);
+    let minor_ticks = request["minor_ticks"].as_bool().unwrap_or(false);
+    let log_superscript = request
+        .get("log_superscript")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+
+    let y_break_mode = request["y_break_mode"].as_str().unwrap_or("none");
+    let y_break_start = request["y_break_start"].as_f64().filter(|v| v.is_finite());
+    let y_break_end = request["y_break_end"].as_f64().filter(|v| v.is_finite());
+
+    let y2_title = request["y2_title"].as_str().unwrap_or("");
+    let y2_names: HashSet<String> = request["y2_series"]
+        .as_array()
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|v| v.as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let top_x_mode = request["top_x_mode"].as_str().unwrap_or("none");
+    let top_x_scale = request
+        .get("top_x_scale")
+        .and_then(Value::as_f64)
+        .filter(|v| v.is_finite() && v.abs() > 1e-12)
+        .unwrap_or(1.0);
+    let top_x_offset = request
+        .get("top_x_offset")
+        .and_then(Value::as_f64)
+        .filter(|v| v.is_finite())
+        .unwrap_or(0.0);
+    let top_x_title = request["top_x_title"].as_str().unwrap_or("");
+
+    let user_bounds: Option<[f64; 4]> = request
+        .get("user_bounds")
+        .and_then(|v| serde_json::from_value::<[f64; 4]>(v.clone()).ok())
+        .filter(|[x0, x1, y0, y1]| {
+            [x0, x1, y0, y1].iter().all(|c| c.is_finite()) && x0 < x1 && y0 < y1
+        });
+
+    let mut active_series = Vec::new();
+    if let Some(arr) = request["series"].as_array() {
+        for item in arr {
+            if item.get("enabled").and_then(Value::as_bool) == Some(false) {
+                continue;
+            }
+            let name = item["name"].as_str().unwrap_or("").to_string();
+            let mut points = Vec::new();
+            if let Some(pts) = item["points"].as_array() {
+                for pt in pts {
+                    if let Some(y) = pt["y"].as_f64().filter(|v| v.is_finite()) {
+                        let x = pt["x"].as_f64().filter(|v| v.is_finite());
+                        let col_index = pt["col_index"].as_u64().unwrap_or(0) as usize;
+                        let err_low = pt["err_low"].as_f64().filter(|v| v.is_finite());
+                        let err_high = pt["err_high"].as_f64().filter(|v| v.is_finite());
+                        points.push(PointSample {
+                            x,
+                            y,
+                            col_index,
+                            err_low,
+                            err_high,
+                        });
+                    }
+                }
+            }
+            active_series.push(SeriesSample { name, points });
+        }
+    }
+
+    let x_categories: Vec<String> = request["x_categories"]
+        .as_array()
+        .map(|arr| {
+            arr.iter()
+                .map(|v| v.as_str().unwrap_or("").to_string())
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let x_positions: Vec<Option<f64>> = request["x_positions"]
+        .as_array()
+        .map(|arr| {
+            arr.iter()
+                .map(|v| v.as_f64().filter(|f| f.is_finite()))
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let is_matrix_surface = matches!(chart_type, "heatmap" | "contour" | "surface_3d");
+    let supports_y2 = !is_matrix_surface && chart_type != "stacked_bar";
+    let use_log_x = log_x && x_is_numeric && !is_matrix_surface;
+    let use_log_y = log_y && !is_matrix_surface && chart_type != "stacked_bar";
+
+    // Partition series into Y1 and Y2.
+    let mut y1_series: Vec<&SeriesSample> = Vec::new();
+    let mut y2_series_active: Vec<&SeriesSample> = Vec::new();
+    for s in &active_series {
+        if supports_y2 && y2_names.contains(&s.name) {
+            y2_series_active.push(s);
+        } else {
+            y1_series.push(s);
+        }
+    }
+    let y2_active = !y2_series_active.is_empty();
+    let use_log_y2 = y2_active && log_y2;
+
+    // 1. Compute X domain & omitted non-positive X points.
+    let mut omitted_log_x = 0usize;
+    let auto_x: [f64; 2] = if x_is_numeric {
+        let mut xs = Vec::new();
+        for s in &active_series {
+            for pt in &s.points {
+                if let Some(xv) = pt.x {
+                    if use_log_x {
+                        if xv > 0.0 {
+                            xs.push(xv.log10());
+                        } else {
+                            omitted_log_x += 1;
+                        }
+                    } else {
+                        xs.push(xv);
+                    }
+                }
+            }
+        }
+        if xs.is_empty() {
+            for xv in x_positions.iter().flatten() {
+                if use_log_x {
+                    if *xv > 0.0 {
+                        xs.push(xv.log10());
+                    }
+                } else {
+                    xs.push(*xv);
+                }
+            }
+        }
+        if xs.is_empty() {
+            if use_log_x {
+                [0.0, 2.0]
+            } else {
+                [0.0, 1.0]
+            }
+        } else {
+            let min_x = xs.iter().copied().fold(f64::INFINITY, f64::min);
+            let max_x = xs.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+            if (max_x - min_x).abs() < 1e-12 {
+                if use_log_x {
+                    [min_x - 0.5, max_x + 0.5]
+                } else {
+                    [min_x - 1.0, max_x + 1.0]
+                }
+            } else {
+                let span = max_x - min_x;
+                let bar = matches!(chart_type, "grouped_bar" | "stacked_bar");
+                if use_log_x {
+                    let pad = if bar { span * 0.14 } else { span * 0.06 };
+                    [min_x - pad, max_x + pad]
+                } else if !bar && nice_x_ticks {
+                    let (ticks, _, _) = nice_ticks_with_step(min_x, max_x, 6);
+                    let lo = ticks.first().copied().unwrap_or(min_x).min(min_x);
+                    let hi = ticks.last().copied().unwrap_or(max_x).max(max_x);
+                    [lo, hi]
+                } else {
+                    let pad = if bar { span * 0.14 } else { span * 0.06 };
+                    [min_x - pad, max_x + pad]
+                }
+            }
+        }
+    } else {
+        let n_cats = x_categories
+            .len()
+            .max(
+                active_series
+                    .iter()
+                    .map(|s| s.points.len())
+                    .max()
+                    .unwrap_or(1),
+            )
+            .max(1);
+        [-0.45, (n_cats - 1) as f64 + 0.45]
+    };
+
+    // 2. Compute Y1 values & domain.
+    let mut y1_values = Vec::new();
+    if chart_type == "stacked_bar" {
+        let n_cols = x_categories.len().max(1);
+        for col in 0..n_cols {
+            let mut pos_sum = 0.0;
+            let mut neg_sum = 0.0;
+            for s in &y1_series {
+                for pt in &s.points {
+                    if pt.col_index == col {
+                        if pt.y >= 0.0 {
+                            pos_sum += pt.y;
+                        } else {
+                            neg_sum += pt.y;
+                        }
+                    }
+                }
+            }
+            y1_values.push(pos_sum);
+            if neg_sum < 0.0 {
+                y1_values.push(neg_sum);
+            }
+        }
+    } else {
+        for s in &y1_series {
+            for pt in &s.points {
+                if !use_log_x || pt.x.is_some_and(|xv| xv > 0.0) {
+                    y1_values.push(pt.y);
+                    if let Some(lo) = pt.err_low {
+                        if !use_log_y || lo > 0.0 {
+                            y1_values.push(lo);
+                        }
+                    }
+                    if let Some(hi) = pt.err_high {
+                        if !use_log_y || hi > 0.0 {
+                            y1_values.push(hi);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let (mut auto_y, omitted_log_y) = compute_y_domain(&y1_values, chart_type, use_log_y);
+
+    // 3. Evaluate Broken Y1 Axis (linear non-matrix).
+    let mut y_break: Option<YBreakPlan> = None;
+    let mut break_note = String::new();
+    if !use_log_y && !is_matrix_surface {
+        let candidate_y = user_bounds.map(|[_, _, y0, y1]| [y0, y1]).unwrap_or(auto_y);
+        match y_break_mode {
+            "auto" => {
+                if let Some((plan, refined_y)) =
+                    detect_auto_y_break(&y1_values, candidate_y[0], candidate_y[1])
+                {
+                    y_break = Some(plan);
+                    if user_bounds.is_none() {
+                        auto_y = refined_y;
+                    }
+                } else {
+                    break_note = if lang == "EN" {
+                        "Auto Y-break: no large outlier gap detected.".into()
+                    } else {
+                        "Otomatik Y kırılma: belirgin uç değer boşluğu bulunamadı.".into()
+                    };
+                }
+            }
+            "manual" => {
+                if let (Some(s), Some(e)) = (y_break_start, y_break_end) {
+                    if s < e {
+                        let mut y_lo = candidate_y[0];
+                        let mut y_hi = candidate_y[1];
+                        if user_bounds.is_none() {
+                            if y_lo >= s {
+                                y_lo = s - (e - s).abs().max(1.0) * 0.25;
+                            }
+                            if y_hi <= e {
+                                y_hi = e + (e - s).abs().max(1.0) * 0.25;
+                            }
+                            auto_y = [y_lo, y_hi];
+                        }
+                        if y_lo < s && e < y_hi {
+                            let lower_count = y1_values.iter().filter(|&&v| v <= s).count().max(1);
+                            let upper_count = y1_values.iter().filter(|&&v| v >= e).count().max(1);
+                            let share = (lower_count as f64) / ((lower_count + upper_count) as f64);
+                            let gap_fraction = 0.065;
+                            let lower_fraction =
+                                (1.0 - gap_fraction) * (0.5 * 0.50 + 0.5 * share).clamp(0.30, 0.70);
+                            y_break = Some(YBreakPlan {
+                                start: s,
+                                end: e,
+                                lower_fraction,
+                                gap_fraction,
+                            });
+                        } else {
+                            break_note = if lang == "EN" {
+                                "Manual Y-break lies outside the visible Y range.".into()
+                            } else {
+                                "Manuel Y kırılma aralığı görünür Y sınırları dışında.".into()
+                            };
+                        }
+                    } else {
+                        break_note = if lang == "EN" {
+                            "Manual Y-break requires Start < End.".into()
+                        } else {
+                            "Manuel Y kırılma için Başlangıç < Bitiş olmalı.".into()
+                        };
+                    }
+                } else {
+                    break_note = if lang == "EN" {
+                        "Enter Start and End values for manual Y-break.".into()
+                    } else {
+                        "Manuel Y kırılma için Başlangıç ve Bitiş girin.".into()
+                    };
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let x_domain = user_bounds.map(|[x0, x1, _, _]| [x0, x1]).unwrap_or(auto_x);
+    let y_domain = user_bounds.map(|[_, _, y0, y1]| [y0, y1]).unwrap_or(auto_y);
+
+    // 4. Build X ticks (numeric linear, numeric log, or categorical).
+    let (x_ticks, x_minor_ticks) = if x_is_numeric {
+        if use_log_x {
+            build_log_ticks(x_domain[0], x_domain[1], reverse_x, log_superscript)
+        } else {
+            build_linear_ticks(x_domain[0], x_domain[1], 6, reverse_x, minor_ticks)
+        }
+    } else {
+        let span = (x_domain[1] - x_domain[0]).max(1e-12);
+        let mut ticks = Vec::new();
+        for (idx, cat) in x_categories.iter().enumerate() {
+            let pos = idx as f64;
+            if pos >= x_domain[0] - 0.5 && pos <= x_domain[1] + 0.5 {
+                let u = ((pos - x_domain[0]) / span).clamp(0.0, 1.0);
+                let norm = if reverse_x { 1.0 - u } else { u };
+                ticks.push(json!({
+                    "value": pos,
+                    "coord": pos,
+                    "norm": norm,
+                    "label": cat,
+                }));
+            }
+        }
+        (ticks, Vec::new())
+    };
+
+    // 5. Build Y1 ticks (log, broken linear, or standard linear).
+    let (y_ticks, y_minor_ticks) = if use_log_y {
+        build_log_ticks(y_domain[0], y_domain[1], reverse_y, log_superscript)
+    } else if let Some(plan) = y_break {
+        build_broken_y_ticks(y_domain[0], y_domain[1], plan, reverse_y, minor_ticks)
+    } else {
+        build_linear_ticks(y_domain[0], y_domain[1], 6, reverse_y, minor_ticks)
+    };
+
+    // 6. Compute Y2 domain & ticks when Dual Y is active.
+    let mut omitted_log_y2 = 0usize;
+    let y2_json = if y2_active {
+        let mut y2_vals = Vec::new();
+        for s in &y2_series_active {
+            for pt in &s.points {
+                if !use_log_x || pt.x.is_some_and(|xv| xv > 0.0) {
+                    y2_vals.push(pt.y);
+                    if let Some(lo) = pt.err_low {
+                        if !use_log_y2 || lo > 0.0 {
+                            y2_vals.push(lo);
+                        }
+                    }
+                    if let Some(hi) = pt.err_high {
+                        if !use_log_y2 || hi > 0.0 {
+                            y2_vals.push(hi);
+                        }
+                    }
+                }
+            }
+        }
+        let (y2_domain, omitted) = compute_y_domain(&y2_vals, chart_type, use_log_y2);
+        omitted_log_y2 = omitted;
+        let (y2_ticks, y2_minor) = if use_log_y2 {
+            build_log_ticks(y2_domain[0], y2_domain[1], reverse_y, log_superscript)
+        } else {
+            build_linear_ticks(y2_domain[0], y2_domain[1], 6, reverse_y, minor_ticks)
+        };
+        let suggested_label = if !y2_title.trim().is_empty() {
+            y2_title.trim().to_string()
+        } else if y2_series_active.len() == 1 {
+            if use_log_y2 {
+                format!("{} (log₁₀)", y2_series_active[0].name)
+            } else {
+                y2_series_active[0].name.clone()
+            }
+        } else if lang == "EN" {
+            if use_log_y2 {
+                "Right Y (log₁₀)".into()
+            } else {
+                "Right Y".into()
+            }
+        } else if use_log_y2 {
+            "Sağ Y (log₁₀)".into()
+        } else {
+            "Sağ Y".into()
+        };
+        json!({
+            "active": true,
+            "use_log": use_log_y2,
+            "domain": y2_domain,
+            "ticks": y2_ticks,
+            "minor_ticks": y2_minor,
+            "label": suggested_label,
+            "series": y2_series_active.iter().map(|s| s.name.clone()).collect::<Vec<_>>(),
+        })
+    } else {
+        json!({
+            "active": false,
+            "use_log": false,
+            "domain": [0.0, 1.0],
+            "ticks": [],
+            "minor_ticks": [],
+            "label": "",
+            "series": [],
+        })
+    };
+
+    // 7. Secondary Top X axis.
+    let top_x_json = if x_is_numeric && chart_type != "heatmap" {
+        build_top_x_axis(
+            top_x_mode,
+            top_x_scale,
+            top_x_offset,
+            top_x_title,
+            x_unit,
+            lang,
+            x_domain,
+            use_log_x,
+            reverse_x,
+            minor_ticks,
+        )
+    } else {
+        json!({
+            "active": false,
+            "mode": "none",
+            "label": "",
+            "ticks": [],
+            "minor_ticks": [],
+        })
+    };
+
+    let y_break_json = if let Some(plan) = y_break {
+        json!({
+            "active": true,
+            "mode": y_break_mode,
+            "start": plan.start,
+            "end": plan.end,
+            "lower_fraction": plan.lower_fraction,
+            "gap_fraction": plan.gap_fraction,
+            "upper_fraction": plan.upper_fraction(),
+            "note": "",
+        })
+    } else {
+        json!({
+            "active": false,
+            "mode": y_break_mode,
+            "start": y_break_start,
+            "end": y_break_end,
+            "lower_fraction": 1.0,
+            "gap_fraction": 0.0,
+            "upper_fraction": 0.0,
+            "note": break_note,
+        })
+    };
+
+    Ok(json!({
+        "auto_bounds": [auto_x[0], auto_x[1], auto_y[0], auto_y[1]],
+        "x_domain": x_domain,
+        "y_domain": y_domain,
+        "use_log_x": use_log_x,
+        "use_log_y": use_log_y,
+        "reverse_x": reverse_x,
+        "reverse_y": reverse_y,
+        "x_ticks": x_ticks,
+        "x_minor_ticks": x_minor_ticks,
+        "y_ticks": y_ticks,
+        "y_minor_ticks": y_minor_ticks,
+        "y_break": y_break_json,
+        "y2": y2_json,
+        "top_x": top_x_json,
+        "omitted_nonpositive": {
+            "x": omitted_log_x,
+            "y": omitted_log_y,
+            "y2": omitted_log_y2,
+        }
+    }))
+}

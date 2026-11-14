@@ -10,6 +10,9 @@ pub enum Error {
     PoolBuild(String),
     Distribution(String),
     Coordinates(String),
+    Analysis(String),
+    Axes(String),
+    MainPlot(String),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -31,9 +34,12 @@ impl fmt::Display for Error {
             Self::InvalidWorkerCount(count) => {
                 write!(f, "Worker count must be between 1 and 8, got {count}")
             }
-            Self::PoolBuild(message) | Self::Distribution(message) | Self::Coordinates(message) => {
-                f.write_str(message)
-            }
+            Self::PoolBuild(message)
+            | Self::Distribution(message)
+            | Self::Coordinates(message)
+            | Self::Analysis(message)
+            | Self::Axes(message)
+            | Self::MainPlot(message) => f.write_str(message),
         }
     }
 }

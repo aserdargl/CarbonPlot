@@ -1,6 +1,62 @@
 # Kaynak izi — 14 Kasım 2026
 
-SHA-256 dosyanın ham byte dizisine aittir. Kaynaklar yalnız okundu; Datenburg altında uygulama, build veya test çalıştırılmadı. CarbonPlot doğrulaması STAGE2_VALIDATION.md ve STAGE3A_VALIDATION.md içindedir.
+## Aşama 3b kopya aralıkları ve uyarlamalar
+
+Satırlar uçlar dahil, 1 tabanlıdır. Kaynak kök
+`D:/MySoftware/Datenburg/rust/datenburg_accel/src/`. Her kopya dilimi kaynak
+yolu/satır aralığı/tam dosya SHA-256 yorumu taşır. Araç:
+`python tools/equivalence/extract_stage3b.py --check`.
+
+| Kaynak | Dilimler | Tam kaynak SHA-256 | Hedef |
+|---|---|---|---|
+| carbon_plot.rs | 3–875; 876–1702; 1703–1720; 1721–1923 | `c568bc6f3139ab5526a594f1e7abd752ab2e2b648814d2aa5e5fd1b9d977afd2` | core analysis.rs; tools/equivalence/src/stage3b_original_analysis.rs |
+| carbon_plot_axes.rs | 1–101; 102–663; 664–927; 928–1417; test 1418–1633 | `fa7da28aa8fd35298e3da67e690b350581e8f65b5e9b26c299205d3df3a222b6` | core axes.rs; stage3b_original_axes.rs (test modülleri oracle'a alınmaz) |
+| carbon_plot_main.rs | 1–223; 224–533; 534–765; 766–954 | `46695c4469d545fd554725854c8cb4f5db96dcf462dafd694794864f5c4dedbf` | core main_plot.rs; stage3b_original_main.rs |
+| graphcalc_worksheet/units.rs | 7–773 | `03ef48dd36549962ebb9121b47b0f8ed48f0215c78b386f7a420b91abc6aeb68` | yalnız tools/equivalence/src/stage3b_original_units.rs; orijinal sıcaklık fonksiyonu ve bağımlılık kapanımı; core'a katalog girmez |
+
+Production sınır uyarlamaları:
+
+- Analysis: PyO3 import/anotasyonları dışarıda; iki JSON girişinin PyResult/
+  PyValueError sınırı crate::Result/Error::Analysis olur. Parse/hata prefix'i,
+  analyze_matrix ve serialization gövdeleri aynıdır. range_text ve
+  parse_clipboard_text public olur. Altı kaynak test gövdesi aynıdır.
+- Axes: pub(crate) yüzeyleri pub; compute_axis_plan private String kernel'i
+  ve public Result<_,Error> sınırı. Kernel/build_top_x_axis UnitResolver alır.
+  İki katalog çağrısı temperature_affine().map(scale,offset) olur; hata metni
+  Display ile unit_error'a taşınır. Celsius fallback tuple'ı aynıdır. Dokuz
+  kaynak testine yalnız test resolver argümanı eklenir. TestUnits yeni yazılmış,
+  test-only sınırlı hosttur; production bağımlılığı/kataloğu değildir.
+- Main: accurate_numeric→numeric, plot_distribution→distribution; dağılım
+  Error'ı private kernel'de eski String'e çevrilir. Public prepare,
+  prepare_render, rename_series private String gövdelerine delege eden
+  Result<_,Error> sınırı kazanır. Diğer görünürlükler pub olur.
+- Analysis collapsible_if ve axes manual_range_contains Clippy istisnaları
+  kaynak ifadeleri korur; başka matematik/kontrol akışı değişmez. Rustfmt uygulanır.
+
+Oracle analysis de yalnız PyO3 taşıma sınırını String'e indirger; hata prefix'i
+ve serde çağrıları aynıdır. Axes/main oracle hesapları birim/numerik/distribution
+orijinal modüllerini çağırır. Orijinal Python extension derlenmez; saf kaynak
+kapanımı CarbonPlot tools projesinde derlenir. Production raw probe kopyaları
+`stage3b_production_{analysis,main}.rs` gerçek core dosyalarının aynı extraction
+sonucu + salt-okuma probe fonksiyonlarıdır; --check bunları da yeniden doğrular.
+Probe'lar yeni harness kodudur; kaynakta veya public core API'de yoktur.
+Public API karşılaştırmaları ayrıca gerçek crate dependency'sinden yapılır.
+
+Uyarlanan Python beklentileri (kopya kod değil, Rust'a çevrilen assertions):
+
+| Mutlak kaynak yolu | Satırlar | SHA-256 |
+|---|---|---|
+| D:/MySoftware/Datenburg/tests/test_carbon_plot_all_types.py | 94–159; 189–223; 241–251; 352–366 | `f46ddf5344a6da03caa01d96ba6a66013446e4ecb62cede934305da8c25fde13` |
+| D:/MySoftware/Datenburg/tests/test_carbon_plot_axes_scales.py | 37–235 saf plan assertions; Qt/widget/export ayrılır | `1f6de7eb476f68f7724b6986cbba58c6297586dd6daba60928e94d1f4563812d` |
+
+Hedef `crates/carbonplot-core/tests/stage3b.rs`. Histogram literal count/edge
+beklentileri kaynak NumPy çağrısı ile CarbonPlot kökünden hesaplanıp kontrol
+edildi; frozen fixture değildir. Rust testleri kaynak toleranslarını korur.
+RNG yeni xorshift64 girdileriyle iki Rust implementasyonunu karşılaştırır;
+Python'un RNG'sini yeniden ürettiği iddia edilmez. Datenburg'da yazma/build/test/
+GUI veya host modülü import'u yapılmadı. Golden değişmedi.
+
+SHA-256 dosyanın ham byte dizisine aittir. Kaynaklar yalnız okundu; Datenburg altında uygulama, build veya test çalıştırılmadı. CarbonPlot doğrulaması STAGE2_VALIDATION.md, STAGE3A_VALIDATION.md ve STAGE3B_VALIDATION.md içindedir.
 Fixture yeniden üretilmedi. Aşağıdaki kaynak hash’leri sözleşmenin statik dayanaklarıdır; Aşama 2 kopyaları ayrıca belirtilir, diğer dosyalar statik referanstır.
 
 | Kaynak (mutlak yol) | SHA-256 | CarbonPlot kopyası |
@@ -8,11 +64,11 @@ Fixture yeniden üretilmedi. Aşağıdaki kaynak hash’leri sözleşmenin stati
 | `D:/MySoftware/Datenburg/tests/data/carbon_plot_3d_raster_golden.json` | `4881835369a9dec72998ed4af3a2b365414dbbca2fc7197fe763cee503b9b943` | `fixtures/carbon_plot_3d_raster_golden.json` (kaynakla byte eşit) |
 | `D:/MySoftware/Datenburg/rust/datenburg_accel/src/lib.rs` | `ff0225da4ff5dbfa13416634287194193a3dadd6aba5a1167ad11152b8ddf2f2` | Yok; statik referans |
 | `D:/MySoftware/Datenburg/rust/datenburg_accel/src/metadata.rs` | `d010ec85084b69a11c771c0f0d201101e091d381dd06c1d4a1bb9b02b5401c9d` | Yok; statik referans |
-| `D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot.rs` | `c568bc6f3139ab5526a594f1e7abd752ab2e2b648814d2aa5e5fd1b9d977afd2` | Yok; statik referans |
-| `D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_axes.rs` | `fa7da28aa8fd35298e3da67e690b350581e8f65b5e9b26c299205d3df3a222b6` | Yok; statik referans |
+| `D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot.rs` | `c568bc6f3139ab5526a594f1e7abd752ab2e2b648814d2aa5e5fd1b9d977afd2` | core analysis.rs ve stage3b oracle; 3?1923, s?n?r ayr?m? a?a??da |
+| `D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_axes.rs` | `fa7da28aa8fd35298e3da67e690b350581e8f65b5e9b26c299205d3df3a222b6` | core axes.rs ve stage3b oracle; 1?1633 |
 | `D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_coordinates.rs` | `2f8cd6847e47904caae98bcf4f781b042e038797a885c3797b46b77ecf206ebe` | Yok; statik referans |
 | `D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_labels.rs` | `283a777d3106a3f912d000e08beae04c4684d69bf2aac3cf74377800d1be1e6f` | Yok; statik referans |
-| `D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_main.rs` | `46695c4469d545fd554725854c8cb4f5db96dcf462dafd694794864f5c4dedbf` | Yok; statik referans |
+| `D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_main.rs` | `46695c4469d545fd554725854c8cb4f5db96dcf462dafd694794864f5c4dedbf` | core main_plot.rs ve stage3b oracle; 1?954 |
 | `D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_science.rs` | `3ab4066f2e10435f58d1631a4b9c16a4bfa586a62c62ef9602ad379e6d97ddbe` | Yok; statik referans |
 | `D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_picking.rs` | `b9500fc743191c6670ee1c273cf73fd5c7271afd87a1d654092f0477e1046f8d` | Yok; statik referans |
 | `D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_navigation.rs` | `a2aa95e855187f290d0a5f16aaeab868bf1ca120f2c9f917e06690ce3f3a2c72` | Yok; statik referans |
