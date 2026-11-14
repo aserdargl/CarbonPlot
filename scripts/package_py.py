@@ -10,7 +10,9 @@ import csv
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
+import platform
 import shutil
 import subprocess
 import sys
@@ -21,10 +23,16 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def package(output: Path) -> Path:
+    if sys.platform != "win32" or platform.machine().lower() not in {"amd64", "x86_64"} or sys.maxsize <= 2**32:
+        raise RuntimeError("Build this release with Windows AMD64 Python")
+    environment = dict(os.environ)
+    for key in ("RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS"):
+        environment.pop(key, None)
+    environment["RUSTFLAGS"] = "-C target-cpu=x86-64"
     subprocess.run([
         "powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
         str(ROOT / "scripts/build_py.ps1"), "-Python", sys.executable,
-    ], cwd=ROOT, check=True)
+    ], cwd=ROOT, check=True, env=environment)
     version = tomllib.loads((ROOT / "crates/carbonplot-py/Cargo.toml").read_text())["package"]["version"]
     binary = (ROOT / "target/python/carbonplot_native.pyd").read_bytes()
     # Limited API must link python3.dll, never the interpreter-specific DLL.
@@ -62,6 +70,7 @@ def package(output: Path) -> Path:
         "presentation_sha256": hashlib.sha256(profile.read_bytes()).hexdigest(),
         "python_min": [3, 10], "python_tag": "cp310-abi3", "platform": "win_amd64",
         "built_with_python": sys.version.split()[0],
+        "rustflags": environment["RUSTFLAGS"],
         "source_commit": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
         "source_tree_dirty": bool(subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT)),
     }
