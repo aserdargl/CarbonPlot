@@ -11,3 +11,6 @@ path = "src/lib.rs"
 serde = { version = "1", features = ["derive"] }
 rayon = "1.10"
 serde_json = { version = "1", features = ["float_roundtrip", "arbitrary_precision", "preserve_order", "raw_value"] }
+
+[dev-dependencies]
+sha2 = "0.10"

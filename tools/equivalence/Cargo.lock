@@ -16,6 +16,7 @@ name = "carbonplot-stage2-equivalence"
 version = "0.1.0"
 dependencies = [
  "carbonplot-core",
+ "rayon",
  "serde",
  "serde_json",
 ]

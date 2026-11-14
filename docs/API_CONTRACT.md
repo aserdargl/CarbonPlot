@@ -1687,6 +1687,29 @@ modüllerine bağlıdır. `Error::Axes(String)` diğer axis plan hatalarını ta
 PyO3 exception/GIL girişleri Datenburg hostunda kalır; bu aşama Python
 adaptörünü kurmaz ve kaynak host çağrılarını değiştirmez.
 
+## Aşama 3c-1: uygulanmış saf 3D API'si
+
+`scene3d::Scene3D::{new,from_json}(&str) -> Result<Scene3D, String>` owned
+f64 sahneyi kurar. `with_executor(&str, Executor)` hostun paylaşılan bounded
+havuzunu alır; varsayılan constructor Aşama 2 available-workers politikasını
+kullanır. `Camera`, `validate_view(Value)` ve `raster_plan(...)` public'tir.
+Scene3D Python nesnesi, GIL veya Qt verisi saklamaz.
+
+`camera_json`, `depth_ready`, `ensure_frame`, `labels_json`, `gpu_camera_json`,
+`navigate_json`, `frame_json`, `pick_json`, `statistics_json` eski isim, argüman
+sırası ve JSON alanlarını korur; Python token argümanları kaldırılmıştır.
+`frame_json(..., vector: bool)` için Rust çağrısı bool'u açıkça verir.
+`raster_frame(&mut self) -> Result<Vec<u8>, String>` cache'teki RGBA'yı owned
+byte olarak döndürür. `gpu3d::payload(&Scene3D, &str)` aynı metadata string'i
+ve binary düzenle `Result<(String, Vec<u8>), String>` döndürür.
+String domain/serde hata metinleri aynıdır; Python exception eşlemesi gelecekteki
+adaptöre aittir. PyO3 CarbonPlotScene3D wrapper'ı core'a taşınmamıştır.
+
+Band sayısı eşik altında 1, üstünde `executor.worker_count()*2` kalır;
+indexed collect, primitive ve satır sırası korunur. 1/2/4/8 worker ve frozen
+golden doğrulama kapsamı STAGE3C1_VALIDATION.md'dedir. GPU viewer, Qt export
+ve Datenburg facade entegrasyonu bu saf API'nin parçası değildir.
+
 ## Hedef saf Rust API (derlenmeyen taslak)
 
 Aşama 2 ve 3a'da gerçekleşen sınırlar yukarıda belgelenmiştir; bu genel taslağın kalan türleri henüz uygulanmadı.

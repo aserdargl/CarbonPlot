@@ -60,3 +60,18 @@ Kaynak Clippy ifadelerini korumak için analysis collapsible_if, axes
 manual_range_contains istisnaları yereldir. Kaynak diğer lint anotasyonları korunur.
 PyO3/Qt adaptörü ve layout/scene/science/workbook entegrasyonu ertelidir.
 Desktop/pencere eklenmedi. Kanıt: STAGE3B_VALIDATION.md.
+
+## Aşama 3c-1 — 14 Kasım 2026
+
+Retained f64 Scene3D, topology/camera/material, CPU depth raster/pick,
+validate_view/raster_plan ve saf binary GPU payload core'a alındı.
+JSON girişleri ilk geçişte korundu; String hata metni sınırı korunur.
+PyO3 wrapper/anotasyon/GIL/PyBytes core dışında kalır; raster owned Vec<u8>,
+GPU `(String, Vec<u8>)` döndürür. Python adaptörü henüz kurulmadı.
+
+Executor sahneye owned clone handle olarak enjekte edilir; `from_json/new`
+varsayılan Aşama 2 havuzunu kullanır, `with_executor` paylaşımı sağlar.
+Band eşikleri/sayısı, primitive sırası, indexed collect ve depth aritmetiği
+değiştirilmedi. Kaynak Clippy ifadeleri yerel istisnalarla korunur.
+SHA-256 yalnız test dev-dependency'sidir. Core unsafe yasağı korunur.
+Desktop/pencere eklenmedi; Datenburg salt okunur kalır.

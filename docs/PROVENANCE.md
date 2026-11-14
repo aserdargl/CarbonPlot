@@ -1,5 +1,59 @@
 # Kaynak izi — 14 Kasım 2026
 
+## Aşama 3c-1 kopya aralıkları ve uyarlamalar
+
+Kaynak kök `D:/MySoftware/Datenburg/rust/datenburg_accel/src/`; satırlar
+1 tabanlı ve uçlar dahildir. Hash tam dosyanın ham byte SHA-256'sıdır.
+
+| Kaynak | Satırlar | Tam kaynak SHA-256 | Hedef |
+|---|---|---|---|
+| carbon_plot_3d.rs | 6–296 | `1c2afd39ec45302f2afd3b32a011c7d57a809fe441df4235bf7f8291b0c7bb96` | scene3d/mod.rs: tipler, kamera, validate_view/raster_plan, matematik |
+| carbon_plot_3d.rs | 297–805 | aynı | scene3d/topology.rs: from_json, retained geometri, malzeme, projection/prepare |
+| carbon_plot_3d.rs | 806–1180 | aynı | scene3d/raster.rs: sıralı/bandlı CPU depth raster |
+| carbon_plot_3d.rs | 1181–1448 | aynı | scene3d/api.rs: saf API, navigation, frame/raster/pick/statistics |
+| carbon_plot_3d.rs | 1449–1532 | aynı | scene3d/mod.rs: beş kaynak Rust testi, single-pass/banded depth bit parity dahil |
+| carbon_plot_gpu3d.rs | 1–68 | `7efa13f0aea8bb488290ed8df603f2c08d342a1f5bf15fe72c06f82328d9abcc` | src/gpu3d.rs; scene3d alt modülü, crate kökünden re-export |
+
+Tüm hedefler `crates/carbonplot-core/` altındadır. Her dilim yol/satır/hash
+yorumuyla taşınır. `tools/equivalence/extract_stage3c1.py --check` kaynak
+hash'lerini ve rustfmt sonrası tüm production/oracle kopyalarını doğrular.
+
+Sınır uyarlamaları: CarbonPlotScene3D → Scene3D; PyO3 import/anotasyon,
+Python token ve detach kalkar; PyResult/PyValueError → Result<_, String>/String.
+String'e identity dönüşüm kaldırılır. raster_frame PyBytes yerine cache
+RGBA'sının Vec<u8> kopyasını, GPU payload PyRef yerine &Scene3D alıp
+metadata+Vec<u8> döndürür. GPU encode gövdesi aynıdır. Public saf girişlerin
+ve kardeş modül raster helper'larının görünürlüğü açılır. Kaynak sonundaki
+#[path] core gpu3d.rs'ye yönelir. axes modül adı core adına çevrilir.
+
+Production Scene3D'ye Executor alanı/with_executor constructor eklenir;
+from_json Aşama 2 bounded available-workers havuzunu kurar. Orijinal
+parallel::worker_count/install çağrıları bu handle'a gider; raster_into aynı
+handle'ı parametre alır. Band sayısı/eşiği ve indexed collect/zip/for_each
+sırası korunur. Oracle bu değişiklikleri almaz: tek modülde orijinal global
+parallel çağrıları kalır; harness dış havuzda aynı worker sayısını verir.
+Oracle axes mevcut hash-pinned orijinal axes kopyasına bağlıdır.
+Production ve oracle için yalnız kaynak ifadelerini koruyan Clippy istisnaları
+collapsible_if/manual_range_contains/needless_range_loop/field_reassign_with_default;
+ok_expect kaynak testinden gelir. Matematik/validasyon/kontrol sırası değişmez.
+
+Python testleri import edilmez; saf beklentiler tests/stage3c1.rs'ye çevrilir.
+Hash'ler extraction aracı tarafından ayrıca doğrulanır:
+
+| D:/MySoftware/Datenburg/tests/ kaynağı | Saf recipe satırları | SHA-256 |
+|---|---|---|
+| test_carbon_plot_3d_raster_golden.py | 16–28 | `f38d0865ef387c7775ec08806dabb9c00f59c19e6e6ef164dea2573de4d87981` |
+| test_carbon_plot_3d_retention.py | 10–103 | `d98433c2fbc557e1007271f5eb402323d0b2ae61ad784e039a47ae6dbbfc2279` |
+| test_carbon_gpu3d_payload.py | 16–102 | `e71667038aed336690d54569d82936f29878dbd8901385db2a73a8fe127deba4` |
+| test_carbon_plot_3d.py | 16–156 | `7ec4cd00931fcd1b83bcc14abf1ceee193415b34d0881af006c55f68282fb181` |
+| test_carbon_plot_stability.py | 75–92, 110–116 | `b37ef79b63cde5a7e2c2ec038569d37be0e24194494183dbc1694c154841ab4d` |
+
+Satırlar saf recipe dayanağıdır; pytest/Qt/NumPy wrapper'ları taşınmaz.
+Golden girdisinde Python math işlemlerinin sırası Rust'a aynen çevrilir;
+fixture/içindeki hash'ler değişmez ve yeniden üretilmez. SHA-256 sha2 yalnız
+dev-dependency'dir. Tam Python extension/Qt host yerine hash-pinned saf
+oracle derlenir; çalıştırma kanıtı STAGE3C1_VALIDATION.md'dedir.
+
 ## Aşama 3b kopya aralıkları ve uyarlamalar
 
 Satırlar uçlar dahil, 1 tabanlıdır. Kaynak kök

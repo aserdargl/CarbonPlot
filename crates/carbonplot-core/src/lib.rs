@@ -12,6 +12,8 @@ pub mod navigation;
 pub mod numeric;
 pub mod paint;
 pub mod picking;
+pub mod scene3d;
+pub use scene3d::gpu3d;
 pub mod units;
 
 pub use error::{Error, Result};

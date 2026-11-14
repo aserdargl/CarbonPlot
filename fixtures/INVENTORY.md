@@ -71,6 +71,24 @@ Test dosyaları `tests/` altındadır. Uzun vaka adları kaynak fonksiyon adlar�
 
 ## Sınırlar ve açık aktarım işleri
 
+### Aşama 3c-1 aktarım durumu
+
+- `scene3d/mod.rs` beş kaynak Rust testini taşır; banded/single-pass RGBA
+  ve f32 depth bitleri 2/3/7/16/157/400 band için eşittir.
+- `tests/stage3c1.rs`: retention dosyasındaki beş saf recipe ailesi;
+  native camera/depth/tie/topology/gap/log/large-origin/clip, full vector ve
+  4096 screen sınırı, stroke/pattern/opacity/shape, saved-view unknown field;
+  raster budget'ın 48 geçerli ve 16 geçersiz girdisi, subpixel marker taşındı.
+- GPU raw f64/id/gap/topoloji/shared color, yedi mode/exact length,
+  invalid material, 100001 tam kaynak indeksi, atomic GPU camera ve
+  80×75 payload worker parity beklentileri Rust'ta; worker kapsamı 1/2/4/8.
+- Frozen golden değişmedi: Python tarifinin işlem sırasıyla aynı 120 smooth /
+  300 steep girdiler, 760×500 RGBA, **10/10 hash × 1/2/4/8 worker**.
+  Debug ve release sonuçları STAGE3C1_VALIDATION.md'dedir.
+- Qt widget/export/persistence, Python exception/GIL/bytes protokolü,
+  GPU viewer/fallback ve Datenburg facade hostta kaldı. Yeni pencere yoktur.
+  Bu kayıttan önceki “statik referans” metinleri tarihsel envanterdir.
+
 ### Aşama 3b aktarım durumu
 
 - `analysis.rs`: altı kaynak Rust testi; `axes.rs`: dokuz kaynak Rust testi

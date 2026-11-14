@@ -1,3 +1,22 @@
+# Aşama 3c-1
+
+CarbonPlot kökünden:
+
+```powershell
+python tools/equivalence/extract_stage3c1.py --check
+cargo run --locked --manifest-path tools/equivalence/Cargo.toml --bin stage3c1
+cargo run --locked --release --manifest-path tools/equivalence/Cargo.toml --bin stage3c1
+```
+
+İki Rust ve beş Python kaynak SHA-256'sı sabittir. Extraction `--check`
+dosya yazmadan production ve orijinal oracle gövdelerini, yalnız belgelenmiş
+sınır dönüşümleri ve rustfmt farklarıyla kontrol eder. `--check` olmadan
+yalnız CarbonPlot'taki bu kaynak kopyalarını üretir; frozen fixture'a yazmaz.
+Standalone orijinal saf Scene3D/GPU kodu 1/2/4/8 worker ile gerçek core
+dependency'sinin JSON, RGBA, pick, binary ve hata sonuçlarıyla karşılaştırılır.
+Golden ayrı core testindedir; kaynak Python/Qt hostu import edilmez/derlenmez.
+Kapsam ve sonuç: `docs/STAGE3C1_VALIDATION.md`.
+
 # Aşama 2 karşılaştırma aracı
 
 Geçici doğrulama aracı, ana workspace dışında kendi Cargo manifest/lock dosyasını
