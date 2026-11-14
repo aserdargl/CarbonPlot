@@ -98,3 +98,20 @@ denetler. Oracle özgün science hesaplarını ve özgün sıcaklık kataloğunu
 CarbonPlot altında derler. Gerçek core API'si, JSON string/f64 bit/fit hata
 notları ve serde öncesi raw observer ile karşılaştırılır. Frozen veri yazılmaz.
 Kapsam ve sonuç: `docs/STAGE3C2_VALIDATION.md`.
+
+# Stage 3d
+
+Run from the CarbonPlot root:
+
+```powershell
+python tools/equivalence/extract_stage3d.py --check
+cargo run --locked --manifest-path tools/equivalence/Cargo.toml --bin stage3d
+cargo run --locked --release --manifest-path tools/equivalence/Cargo.toml --bin stage3d
+```
+
+The extraction checks three pinned Rust sources and six Python expectation
+sources without writing to Datenburg. The oracle compiles the pure source
+slices under CarbonPlot, compares complete JSON strings and error text, and
+checks atomic rejection and snapshot/restore round-trips. Core-dependent
+kernels were verified in earlier stages. Python/Qt transport and UI are not
+compiled. See docs/STAGE3D_VALIDATION.md for scope and limits.

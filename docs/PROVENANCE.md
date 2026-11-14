@@ -259,3 +259,60 @@ SD/large-origin fit/gap/error/band/zero-span saf beklentileri zaten stage3b.rs
 portunda bulunur ve bu aşamada yeniden geçti. Bu dosyalar salt okunur hash
 kontrolüne dahildir. Frozen fixture değişmez; yeni frozen fixture üretilmedi.
 Kanıt: [STAGE3C2_VALIDATION.md](STAGE3C2_VALIDATION.md).
+
+## Aşama 3d kaynak dilimleri ve sınır uyarlamaları
+
+Kaynak kök `D:/MySoftware/Datenburg/rust/datenburg_accel/src/`.
+Satırlar 1 tabanlı, iki uç dahildir. Ham dosya SHA-256:
+
+| Dosya | SHA-256 |
+|---|---|
+| carbon_plot_layout.rs | `1371d783abdd235b11bbfac147aa8d9be01511e73b42c1a75e2f270818d06e35` |
+| carbon_plot_workbook.rs | `5cd0d3f15faa284a5064593a5dec86844ca74ff09bfbb2dcee8a58234de76af6` |
+| carbon_plot_transport.rs | `d62ef65d551f0a5fb6c221efa8d6ecfd63d3c278bce4675ce4f6246bbca46037` |
+
+| Kaynak/dilim | Hedef |
+|---|---|
+| layout 3–836 | layout/model.rs: binding/recipe/annotation/panel/grid/document ve assignment kernel |
+| layout 863–894 | presentation.rs: publication ve diğer nötr tema fallback; sidebar 853–862 alınmadı |
+| layout 895–915,1652–1812 | layout/mod.rs: workspace snapshot, domain public API; Py alanları constructor'dan çıkarıldı |
+| layout 918–951,1085–1144,1268–1651 | layout/policy.rs: 3D/coordinate, screen key/grid, main JSON, legend/Plot Edit, axes/science |
+| layout 954–1012 | layout/style.rs: native style dalı; from/to_python/attach_points ve digest temizleme hosta ayrıldı |
+| layout 1015–1073,1147–1266 | layout/retained.rs: uyarlanmış owned request/result/generation/path/pick/marker/stamp/label sınırları |
+| layout 1814–2083 | layout/tests.rs: 11 kaynak testi |
+| workbook 3–309 | workbook/model.rs: sheet/history/action/document |
+| workbook 316–431 | workbook/ranges.rs: range/draft marker politikası |
+| workbook 311–314,453–507,509–648 | workbook/mod.rs: public API + 3 kaynak testi; yerel menu yerine command/enabled |
+| transport 14–38 | layout/points.rs: OwnedPoints veri/from_entry ve point metadata JSON; get için güvenli Option sınırı |
+| layout/workbook aynı saf dilimler | tools/equivalence/src/stage3d_original_{layout,workbook}.rs |
+| layout 852–894 | stage3d_original_presentation.rs: tam eski profil; production sidebar dalını almaz |
+
+`extract_stage3d.py --check` kaynak hash'lerini ve source-derived production/
+oracle dilimlerini rustfmt sonrası yeniden karşılaştırır. PyResult yerine
+Result<T,String>, PyValueError::new_err yerine string `message` sınırı;
+crate import adları core modüllerine çevrilir. Kaynak analiz girişi artık saf
+analysis::carbon_plot_analyze_json'dur; bağımlı hesaplar kopyalanmaz.
+Axes/science UnitResolver parametresi alır. Python cache digest/counter ve
+Py nesneleri hostta kalır. SHA-256 screen key hesabı korunur.
+Retained.rs yeni owned sınır uyarlamasıdır; tüm dosyası birebir kaynak gövdesi
+iddiası yoktur. Testler core prepare_render/path/pick/marker sonuçlarıyla
+karşılaştırır; Python cache/transport/Qt codec parity iddiası yoktur.
+OwnedPoints from_entry gövdesi extraction denetimindedir; get metadata eski
+point alanlarıdır, Python slice/IndexError yüzeyi core'a alınmaz.
+
+Native Python beklentileri `D:/MySoftware/Datenburg/tests/` kaynaklarından
+Rust'a çevrildi; frozen veri üretilmedi. Dosya/hash:
+
+| test_carbon_plot_*.py | SHA-256 |
+|---|---|
+| assignment_menu | `35a72a83663a52b93ff7d8db3ca330bdcc647ba68c3067db44d11055d1938aa7` |
+| multiplot | `b98ad56b4901cef2a2bf85cd64c3714ad0348394ee03fb22ffa35d971a71112a` |
+| range_highlights | `cd74c4f0988a3fc0e540aae515d7d0153a97a767374fd9774ee2f2a8e279f737` |
+| series_management | `8560c1f4da610abcfa860975f808182fb9795f0a28a793971039169b72956fbc` |
+| shared_horizontal | `794c43adeab5f7bb509ba9866d424e28b08e841fcc5eada84bd2f00b6c9723d3` |
+| sheet_tabs | `798c1619ddb4194b005264ed5c068c526252d6d67b6f5071bfea664abada45f2` |
+
+Kaynak aralıkları: assignment_menu 125–161; multiplot 93–121,195–222,
+348–360,398–423; range_highlights 30–44,71–111; series_management 53–69;
+shared_horizontal 43–161; sheet_tabs 36–95,158–170. Kaynak widget/assert
+bölümlerinin tümü taşınmış değildir: ayrım INVENTORY ve STAGE3D_VALIDATION'da.

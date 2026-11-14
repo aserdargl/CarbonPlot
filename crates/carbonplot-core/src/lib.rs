@@ -15,7 +15,10 @@ pub mod picking;
 pub mod scene3d;
 pub mod science;
 pub use scene3d::gpu3d;
+pub mod layout;
+pub mod presentation;
 pub mod units;
+pub mod workbook;
 
 pub use error::{Error, Result};
 

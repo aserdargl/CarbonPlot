@@ -88,3 +88,40 @@ Beş kaynak Rust testi ve Python saf beklentileri port edildi. Önceden
 port edilmiş all_types SD/fit/gap/band/zero-span testleri korunur.
 PyO3 Layout/facade, Qt render/export/widget/persistence kapsam dışıdır.
 Desktop/pencere eklenmedi. Kanıt: STAGE3C2_VALIDATION.md.
+
+## Aşama 3d — 14 Kasım 2026
+
+LayoutCore ve WorkbookCore saf owned Rust modelleridir. Eski JSON alanları,
+serde default/unknown-field politikası, hata metinleri ve işlem sırası korunur.
+Restore ve seri ataması parse/validate edilmiş adayın tek seferde atanmasıyla
+atomiktir. Main style/view için genel atomiklik eklenmez; eski hata öncesi
+request mutasyonları sözleşmenin parçasıdır. Layout hesapları mevcut core
+analysis/axes/main_plot/science/scene3d/picking/paint/labels/coordinates'e gider.
+Axes/science için UnitResolver parametresi hosttan enjekte edilir.
+
+`presentation::presentation_profile("publication")["plot_edit"]` nötr tek
+kaynaktır. Datenburg'un `plot_publication_profile.rs:135` çağrısı sonraki
+entegrasyonda bu ifadeye yönlendirilecek; bugün Datenburg değiştirilmedi.
+Sidebar widget ölçü/renk tokenları ve `presentation_profile("sidebar")`
+adaptörde kalır; host wrapper sidebar'ı yerelde karşılayıp diğer temaları
+core'a iletecek. Core sidebar için boş profil döndürür; bu Python sidebar
+sözleşmesinin kaldırıldığı anlamına gelmez.
+
+CarbonPlotPoints'in owned noktaları/kaynak indeksleri/row identity verisi
+`layout::points::OwnedPoints` oldu. Py<CarbonPlotPoints> listesi, negatif indeks,
+slice/IndexError, NumPy alignment/stride, fingerprint, conversion sayacı ve
+Python sonuç nesnesi önbelleği hostta kalır. Host JSON/style/view yollarında
+kendi fingerprint'ini eskisi gibi geçersiz kılmalıdır. Core retained geometri,
+generation, source request ve picking indeksini tutar. Qt path/picture/tiles
+byte biçimleri alınmadı; adapter'a nötr path elemanları/tam yollar sağlanır.
+SHA-256 screen key hesabı için sha2 artık normal core dependency'sidir.
+
+Workbook menüsü dil bağımsız `(command, enabled)` verir; eski EN/TR/DE
+`sheet_tab_menu(id, language)` imzası/etiketleri sonraki wrapper'da korunur.
+`datasheet_state: Option<Value>` sürümlü host belgesini opak/kayıpsız saklar;
+hostun version alanını yorumlamaz, silmez veya yeniden numaralamaz. Mevcut
+Workbook Document şemasına yeni version alanı eklenmez. Undo/redo content
+ve state'i birlikte taşır; snapshot history yığınlarını serileştirmez.
+Paket şimdilik core altında iki public modüldür; ayrı isteğe bağlı crate
+paketlemesi açık kalır. Python/Qt facade entegrasyonu yapılmadı.
+Yeni desktop/pencere yoktur. Kanıt ve sınırlar: STAGE3D_VALIDATION.md.

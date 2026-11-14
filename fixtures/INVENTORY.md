@@ -17,6 +17,7 @@ Test dosyaları `tests/` altındadır. Uzun vaka adları kaynak fonksiyon adlar�
 
 | Test dosyası | Vaka adı | Girdi | Beklenen | Core’a taşınır mı |
 |---|---|---|---|---|
+| Layout/workbook modeli | test_carbon_plot_assignment_menu, _multiplot, _range_highlights, _series_management, _shared_horizontal, _sheet_tabs | Panel/recipe/seri kimliği, toplu/tekli atama, snapshot/restore, sheet/history/dimension/draft range | Aday state atomik commit; hata sonrası eski snapshot; kimlik ve X bağı korunur | Aşama 3d: 14 kaynak Rust testi + 8 integration testi; ayrıntılar aşağıda |
 | test_carbon_plot_3d_raster_golden.py | test_raster_bytes_match_pre_banding_golden | n=120 smooth: sin(x×.011)cos(y×.017)×4+x×.0003; n=300 steep: 40sin(x×.45)cos(y×.37)+.02x; 760×500; minor_grid=true; varsayılan kamera; surface/surface_wire/line_points/points/hidden_line | RGBA SHA-256, kopyalanan JSON’daki 10 sabit değere birebir eşit | Evet; sabit hash değişmez |
 | test_carbon_plot_picking.py | test_index_equals_complete_scan_across_views_and_sources | NumPy default_rng(413), normal 2×N; N=255/256/4096; random/sorted/vertical/coincident/high_origin/gaps/log_values; ikinci seri ters; rect=[40,20,760,500], [0,0,-760,250], [100,-20,0,500]; 32 sorgu; radius=0/1/10/50/-10/1000 | İndeksli pick tam taramayla aynı; ters domain ve 1e-15 span da aynı | Evet; RNG semantiği sabitlenmeli, bu aşamada örnek üretilmez |
 | test_carbon_plot_picking.py | test_boundary_and_tie_selection_survive_tree_partition_order | x=[0,1,-1,0], y=[1,0,0,-1], 256 tekrar, iki aynı seri; domain=[-1,1,-1,1], rect=[0,0,20,20], pos=[10,10]; radius=0/nextafter(10,0)/10/nextafter(10,+inf)/-10/1e308/inf/NaN | Tam taramayla eşit; radius=10 için (series,index)=(1,1023) | Evet |
@@ -132,4 +133,36 @@ Test dosyaları `tests/` altındadır. Uzun vaka adları kaynak fonksiyon adlar�
   `stamp_markers` opak sprite üzerinde saf source-over hesabıdır; Qt codec değildir.
 
 Map SVG/DLL, font bytes, Qt pixel oracle ve UI PNG’leri saf numerik fixture sayılmadı; kopyalanmadı. Science contour/surface, axes scale ve layout/workbook testleri sonraki aşamalarda domain/host olarak ayrıca bölünecek; EXTRACTION_MAP bölüm 6–7’deki adaylar kabul edilmiş yeni golden değildir.
+
+### Aşama 3d aktarım durumu
+
+- Layout 11 ve Workbook 3 dosya içi Rust testi port edildi. Workbook tab
+  testi dil bağımsız command/enabled beklentisine çevrildi; yerelleştirilmiş
+  etiket kontrolü hosta aittir. Shared horizontal'ın üç kaynak Rust testi
+  private/legacy/shared bağ, commit kimliği ve round-trip'i kapsar.
+- `tests/stage3d.rs`: assignment_menu aynı adlı takas, duplicate/missing/
+  repeated/index/capacity batch atomik reddi ve stale expected; multiplot
+  private-X, numeric/categorical uyumsuzluğu, disabled/Y2 aktarımı, legend/
+  title recipe validasyonu ve reset; bozuk JSON/restore reddi ve round-trip.
+- Range highlights: tüm shared owner'lar, dört farklı XY rengi, overlap,
+  draft replacement, geçersiz/rectangular/out-of-sheet range atlama ve
+  presentation-only sorgunun workbook'u değiştirmemesi.
+- Series management: özgün sparse/selected/filtered pivot tablosu × iki
+  orientation × dört normalization; tüm series/heatmap/KPI/label sonuçları.
+- Sheet tabs: inactive id ile rename/close, survivor seçimi, son sayfa/stale
+  kimlik komutları; bağımsız history/dimension ve opak sürümlü host state'i,
+  invalid document atomik reddi. Owned points gap/source index/row identity
+  ve bağımsız sahiplik; retained main request/path/pick/style/revision testleri.
+- **Ertelendi:** PyO3 constructor/exception/GIL ve eski Python metot imzalarını
+  saran facade; CarbonPlotPoints negatif indeks/slice/lazy Python nesneleri,
+  `main_points: Vec<Py<...>>`, NumPy stride/alignment/fingerprint, transport
+  dönüşüm sayacı ve Python nesne cache'i. Transport dosyası core'a alınmadı;
+  yalnız 14–38 owned veri/metadata modeli ayrıldı.
+- **Ertelendi:** sidebar widget boyut/renk tokenları ve sidebar profil dalı;
+  yerelleştirilmiş sheet_tab_menu etiketleri; Qt path/QPicture/tiles byte
+  kodlama, painter/font/export, widget olay/cancel/history/settings ve
+  pencere kalıcılığı host testleri. Yeni pencere oluşturulmadı.
+- Frozen fixture/golden değişmedi. Eşdeğerlik kapsamı ve istisnaları
+  [STAGE3D_VALIDATION.md](../docs/STAGE3D_VALIDATION.md) içinde; UI testleri
+  çalıştırılmış veya tüm Python davranışı eşdeğer ilan edilmiş değildir.
 RNG testlerini Rust’ta farklı generator ile yeniden üretmek parity kanıtı sayılmaz; mevcut algoritmayı koruyan harness veya ayrıca onaylanmış sabit veri aktarımı gerekir. NaN/inf/signed-zero, serde JSON ve Python transport farklılıkları göz ardı edilmez.

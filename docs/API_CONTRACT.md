@@ -1710,45 +1710,125 @@ indexed collect, primitive ve satır sırası korunur. 1/2/4/8 worker ve frozen
 golden doğrulama kapsamı STAGE3C1_VALIDATION.md'dedir. GPU viewer, Qt export
 ve Datenburg facade entegrasyonu bu saf API'nin parçası değildir.
 
-## Hedef saf Rust API (derlenmeyen taslak)
+## Hedef Rust imzaları — uygulanmış Aşama 3d
 
-Aşama 2 ve 3a'da gerçekleşen sınırlar yukarıda belgelenmiştir; bu genel taslağın kalan türleri henüz uygulanmadı.
+`Result<T> = std::result::Result<T, String>`. Public modeller
+`carbonplot_core::layout::LayoutCore` ve `workbook::WorkbookCore`'dur.
+Hata string'leri özgün wrapper metinleridir; Python exception sınıfı/GIL
+gelecekteki adaptöre aittir. Aşağıdaki gövdesiz imzalar mevcut uygulamadan
+alınmıştır; kendi başına derlenen bir Rust programı değildir.
 
-Bu bölüm genel hedef tasarımıdır; mevcut API/JSON adlarını değiştirmez. Yukarıdaki uygulanmış sınırlar dışındaki türler henüz tanımlı değildir; aşağıdaki blok derlenebilir API ilanı değildir.
-
-```rust,ignore
-pub fn analyze(request: AnalyzeRequest) -> Result<AnalyzeResponse, Error>;
-pub fn parse_text(text: &str) -> Vec<Vec<String>>;
-pub fn box_zoom(projection: &Projection, corners: [[f64; 2]; 2])
-    -> Result<Option<[f64; 4]>, Error>;
-pub trait UnitResolver {
-    fn temperature_affine(&self, unit: &str) -> Result<KelvinAffine, Error>;
-}
-pub struct Services<U> { pub units: U, pub pool: std::sync::Arc<rayon::ThreadPool> }
+```rust
 impl LayoutCore {
     pub fn new() -> Self;
-    pub fn restore(&mut self, document: LayoutDocument) -> Result<LayoutDocument, Error>;
-    pub fn prepare<U: UnitResolver>(&mut self, input: MainRequest, services: &Services<U>)
-        -> Result<MainSnapshot, Error>;
-    pub fn axis_plan<U: UnitResolver>(&self, request: serde_json::Value, units: &U)
-        -> Result<serde_json::Value, Error>;
-    pub fn science_plan<U: UnitResolver>(&self, request: serde_json::Value, units: &U)
-        -> Result<serde_json::Value, Error>;
+    pub fn panel_limit(&self) -> usize;
+    pub fn grid_shape(&self) -> (usize, usize);
+    pub fn placements(&self) -> Vec<(String, usize, usize)>;
+    pub fn set_grid(&mut self, rows: usize, columns: usize) -> Result<String>;
+    pub fn set_rows(&mut self, rows: usize) -> Result<String>;
+    pub fn set_columns(&mut self, columns: usize) -> Result<String>;
+    pub fn snapshot_json(&self) -> Result<String>;
+    pub fn workspace_snapshot_json(&self, analysis_json: &str) -> Result<String>;
+    pub fn save_active_json(&mut self, recipe_json: &str) -> Result<String>;
+    pub fn set_enabled(&mut self, enabled: bool) -> Result<String>;
+    pub fn add_panel(&mut self) -> Result<String>;
+    pub fn select_panel(&mut self, id: &str) -> Result<String>;
+    pub fn remove_panel(&mut self, id: &str) -> Result<String>;
+    pub fn swap_panels(&mut self, source: &str, target: &str) -> Result<String>;
+    pub fn assign_series_json(&mut self, request_json: &str) -> Result<String>;
+    pub fn arrange_series_json(&mut self, request_json: &str) -> Result<String>;
+    pub fn restore_json(&mut self, document_json: &str) -> Result<String>;
+    pub fn validate_3d_state_json(&self, state_json: &str) -> Result<String>;
+    pub fn create_scene_3d(&self, input_json: &str) -> Result<crate::scene3d::Scene3D>;
+    pub fn scene_3d_raster_plan( &self, width: f64, height: f64, dpr: f64, export_scale: f64, antialias: bool, interacting: bool, ) -> Result<(usize, usize, f64)>;
+    pub fn set_annotations_json(&mut self, panel: &str, annotations_json: &str) -> Result<String>;
+    pub fn object_identity(&self) -> String;
+    pub fn coordinate_map_json( &self, projection_json: &str, points_json: &str, from_screen: bool, ) -> Result<String>;
+    pub fn series_identity_json(&self, graph: &str, series_json: &str) -> Result<String>;
+    pub fn main_plot_screen_key( &self, state_json: &str, data_layer: bool, ) -> Result<Option<String>>;
+    pub fn main_plot_grid( &self, axis: &str, minimum: f64, maximum: f64, width: f64, height: f64, ) -> Result<(Vec<f64>, Vec<f64>)>;
+    pub fn main_plot_shared_origin_labels(&self, x: [f64; 4], y: [f64; 4]) -> bool;
+    pub fn main_plot_tick_label(&self, value: f64, axis: &str) -> Result<String>;
+    pub fn main_plot_snapshot_json(&mut self, request_json: &str) -> Result<String>;
+    pub fn main_plot_view_json(&mut self, camera_json: &str) -> Result<String>;
+    pub fn main_plot_style_json( &mut self, config_json: &str, styles_json: &str, names: Option<Vec<String>>, ) -> Result<String>;
+    pub fn presentation_profile_json(&self, theme: &str) -> String;
+    pub fn axis_plan_json( &self, request_json: &str, units: &dyn crate::units::UnitResolver, ) -> Result<String>;
+    pub fn legend_row_height(&self, font_height: f64) -> Result<f64>;
+    pub fn legend_drag_delta(&self, delta: [f64; 2], dpr: f64) -> Result<(f64, f64)>;
+    pub fn legend_size( &self, requested: [f64; 2], viewport: [f64; 2], minimum: [f64; 2], ) -> Result<(f64, f64)>;
+    pub fn legend_keys_json(&self, definitions_json: &str) -> Result<Vec<String>>;
+    pub fn legend_order( &self, keys: Vec<String>, order: Vec<String>, selected: Option<Vec<String>>, first: bool, ) -> Result<Vec<String>>;
+    pub fn science_plan_json( &self, request_json: &str, units: &dyn crate::units::UnitResolver, ) -> Result<String>;
+    pub fn series_bindings_json(&self, state_json: &str, action_json: &str) -> Result<String>;
+    pub fn plot_edit_config_json( &self, snapshot_json: &str, defaults_json: &str, ) -> Result<String>;
+    pub fn apply_plot_edit_json( &self, snapshot_json: &str, config_json: &str, series_json: &str, ) -> Result<String>;
+    pub fn plot_edit_zero_bounds( &self, mut bounds: [f64; 4], config_json: &str, numeric_x: bool, log_x: bool, log_y: bool, ) -> Result<[f64; 4]>;
+    pub fn plot_edit_ticks_json( &self, minimum: f64, maximum: f64, step: f64, subdivisions: usize, ) -> String;
+    pub fn plot_edit_range_json( &self, snapshot_json: &str, axis: &str, range_json: &str, automatic_json: &str, reset: bool, ) -> Result<String>;
+    pub fn main_plot_style( &mut self, config: Value, styles: Value, names: Option<Vec<String>>, ) -> Result<Value>;
+    pub fn main_plot_snapshot(&mut self, request: Value) -> Result<Value>;
+    pub fn main_plot_render_snapshot(&mut self, request: Value) -> Result<Value>;
+    pub fn main_request(&self) -> Option<&Value>;
+    pub fn main_result(&self) -> Option<&Value>;
+    pub fn main_paths(&self) -> &crate::main_plot::MainPaths;
+    pub fn main_plot_pick( &self, domain: [f64; 4], plot: [f64; 4], position: [f64; 2], radius: f64, ) -> Result<Option<(usize, usize, f64, f64, f64, f64)>>;
+    pub fn label_layout( &self, markers: Vec<[f64; 2]>, candidates: Vec<(f64, f64, String, f64)>, plot: [f64; 4], ) -> Vec<(usize, [f64; 4])>;
+    pub fn main_plot_markers( &self, series: usize, domain: [f64; 4], plot: [f64; 4], clip_margin: Option<f64>, ) -> Result<(String, Vec<f64>)>;
+    pub fn main_native_path(&self, index: usize) -> Result<&[Option<[f64; 2]>]>;
+    pub fn main_plot_path( &self, index: usize, domain: [f64; 4], plot: [f64; 4], clip_margin: Option<f64>, ) -> Result<(Vec<(i32, [f64; 2])>, usize)>;
+    pub fn main_plot_marker_stamp( &self, series: usize, domain: [f64; 4], plot: [f64; 4], margin: f64, sprite: &[u8], sprite_size: [usize; 2], anchor: [f64; 2], size: [usize; 2], dpr: f64, ) -> Result<Option<Vec<u8>>>;
 }
-impl Scene3D {
-    pub fn new(input: SceneInput) -> Result<Self, Error>;
-    pub fn ensure_frame(&mut self, camera: Camera, size: [usize; 2], style: Style,
-        pool: &rayon::ThreadPool) -> Result<(), Error>;
-    pub fn raster(&mut self, pool: &rayon::ThreadPool) -> Result<&[u8], Error>;
-    pub fn pick(&self, position: [f64; 2], radius: f64) -> Result<Option<Pick>, Error>;
-    pub fn gpu_payload(&self, style: &Style) -> Result<GpuPayload, Error>;
-}
-impl WorkbookCore {
-    pub fn apply(&mut self, action: WorkbookAction) -> Result<WorkbookSnapshot, Error>;
-    pub fn restore(&mut self, document: WorkbookDocument) -> Result<WorkbookSnapshot, Error>;
-}
-pub fn presentation_profile(theme: &str) -> serde_json::Value;
 ```
+
+```rust
+impl WorkbookCore {
+    pub fn sheet_tab_commands(&self, id: &str) -> Vec<(String, bool)>;
+    pub fn range_highlights_json(&self, request_json: &str) -> Result<String>;
+    pub fn new() -> Self;
+    pub fn snapshot_json(&self) -> Result<String>;
+    pub fn apply_json(&mut self, action_json: &str) -> Result<String>;
+    pub fn restore_json(&mut self, document_json: &str) -> Result<String>;
+}
+```
+
+`layout::points::OwnedPoints::from_entry(&Value) -> OwnedPoints`, `len()`,
+`is_empty()` ve `get(usize) -> Option<Value>` kaynak/gap indeksleri ve row
+identity verisini sahiplenir. Geçerli get eski point metadata JSON alanlarını
+verir. Wrapper negatif indeks/slice normalizasyonunu ve sınır dışı için
+`IndexError("Point index out of range")` eşlemesini üstlenir.
+
+`presentation::presentation_profile(theme: &str) -> Value` publication profilini
+aynı alan/sıra/değerlerle sunar; diğer temalar boş nesnedir. Eski Python
+`presentation_profile_json("sidebar")` sonucu wrapper'daki UI tokenlarından
+gelecektir; sidebar widget politikası core'a alınmamıştır.
+
+Eski Python isimleri, argüman sırası, default'lar ve getter'lar yukarıdaki
+kaynak imzalarıyla birebir korunacaktır. Rust açık Option/bool ve owned Value
+alır. Axes/science için wrapper host UnitResolver'ını ilave argüman verir.
+3D oluşturma/validate/raster plan mevcut scene3d modülüne delege edilir.
+
+| Eski Python/Qt yüzeyi | Gelecekteki adaptörün core yönlendirmesi |
+|---|---|
+| main_plot_snapshot / render_snapshot | from_python → aynı adlı Value girişi → to_python/to_python_render; lazy points native_points=true sonucunda hostta eklenir |
+| main_plot_style | Value config/styles + names; native dalının JSON style yolundan farklı davranışı korunmuştur |
+| main_transport_conversions / main_input_digest / main_points | Host alanları; fingerprint önce kontrol edilir, conversion sayacı wrapping artar; JSON/style/view girişinde digest temizlenir; Python points nesne ömrü/reuse'u hostta |
+| main_plot_path | Nötr (path elements,last_move) → ayrı QPainterPath codec |
+| main_plot_tiles | main_native_path/main_paths tam gap'li kaynak → ayrı Qt tiles codec; No native path metni korunur |
+| main_plot_markers | (shape, flat xy Vec<f64>) → NumPy N×2 |
+| main_plot_marker_picture | main_request + paint::marker_points → ayrı QPIC codec; özgün clip/fallback hostta |
+| main_plot_marker_stamp | Owned premultiplied ARGB32 little-endian Vec<u8> → PyBytes; iki 100000 eşiği korunur |
+| sheet_tab_menu(id,language) | sheet_tab_commands(id) + özgün EN/TR/DE etiketleri; bilinmeyen id boş; son sheet close=false |
+| plot_publication_profile.rs:135 ters çağrısı | carbonplot_core::presentation::presentation_profile("publication")["plot_edit"]; Datenburg çağrı noktası bu aşamada değiştirilmedi |
+
+Layout Document `version=1`, legacy grid default ve tüm Recipe alanları
+korunur. Workbook restore girdisi yalnız Document, çıktısı
+`{document,can_undo,can_redo}`; history serileştirilmez. `datasheet_state`
+`Option<Value>` hostun sürümlü payload'ını kayıpsız taşır. Core payload version
+alanını yorumlamaz; Workbook Document şemasına yeni version alanı eklemez.
+Restore parse/validate tamamlanmadan commit etmez; assign/arrange başarılı
+clone adayını tek seferde atar. Main style/view için genel atomiklik vaadi
+yoktur; kaynak validasyonuna yeni kısıt eklenmemiştir.
 
 ## Dinamik alanların kaynak izi
 
