@@ -75,3 +75,16 @@ Band eşikleri/sayısı, primitive sırası, indexed collect ve depth aritmetiğ
 değiştirilmedi. Kaynak Clippy ifadeleri yerel istisnalarla korunur.
 SHA-256 yalnız test dev-dependency'sidir. Core unsafe yasağı korunur.
 Desktop/pencere eklenmedi; Datenburg salt okunur kalır.
+
+## Aşama 3c-2 — 14 Kasım 2026
+
+Bilimsel plan science/{mod,groups,fits,field}.rs olarak core'a alındı.
+Public `science::compute_science_plan(&Value, &dyn UnitResolver)` ortak
+`Result<Value, Error>` kullanır. Kaynaktaki fit hataları JSON fit_notes,
+contour/surface geçersizliği valid/note olarak kalır. Yeni fatal hata yoktur.
+Arrhenius sıcaklık katalog çağrısı enjekte edilir; affine işlem sırası ve
+hata metni host Display üzerinden korunur. Gerçek katalog core'a girmez.
+Beş kaynak Rust testi ve Python saf beklentileri port edildi. Önceden
+port edilmiş all_types SD/fit/gap/band/zero-span testleri korunur.
+PyO3 Layout/facade, Qt render/export/widget/persistence kapsam dışıdır.
+Desktop/pencere eklenmedi. Kanıt: STAGE3C2_VALIDATION.md.

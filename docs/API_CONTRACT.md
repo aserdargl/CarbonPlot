@@ -1777,3 +1777,20 @@ JSON nesne anahtarları: `alpha`, `analysis`, `auto_limits`, `axis`, `bin`, `bou
 Okunan/yazılan alanlar: `action`, `analysis`, `assignments`, `axis_auto`, `axis_powers`, `axis_tick_digits`, `binding`, `camera`, `chart_type`, `config`, `definition`, `definitions`, `dpr`, `entries`, `expected`, `geometry_revision`, `grid_major_visible`, `grid_minor_visible`, `grid_visible`, `height`, `id`, `index`, `indices`, `kind`, `kpi`, `lang`, `legend_columns`, `legend_rows`, `legend_style`, `main_scene`, `message`, `name`, `native_points`, `new_panels`, `ok`, `opaque`, `own_x`, `paths`, `plot_edit`, `plot_type`, `point_count`, `points`, `recipe`, `result`, `series`, `sheet_cells`, `show_grid`, `source`, `source_definitions`, `style`, `suggested_title`, `target`, `target_definitions`, `theme`, `width`, `x`, `x_axis_label`, `x_grid_subdivisions`, `x_range`, `x_sheet`, `x_source`, `x_tick`, `x_title`, `y`, `y_axis_label`, `y_grid_subdivisions`, `y_tick`, `y_title`, `zero_origin`, `zero_origin_y`.
 
 JSON nesne anahtarları: `accent`, `analysis`, `axis`, `axis_border_color`, `axis_border_opacity`, `axis_border_width`, `axis_label_bold`, `axis_label_color`, `axis_label_italic`, `axis_label_opacity`, `border`, `button_active`, `button_border`, `button_bottom`, `button_pressed`, `canvas_bg`, `colors`, `config`, `control_height`, `defaults`, `definition`, `disabled_series`, `font_family`, `font_size_label`, `font_size_tick`, `fonts`, `footer_inset`, `gap`, `graph_background_color`, `graph_background_opacity`, `grid`, `hud_bg`, `hud_border`, `label`, `label_width`, `lang`, `legend`, `legend_background_color`, `legend_background_opacity`, `legend_bg`, `legend_bold`, `legend_border`, `legend_border_color`, `legend_border_width`, `legend_font_family`, `legend_font_size`, `legend_frame`, `legend_italic`, `legend_left`, `legend_text_color`, `major`, `manual_series`, `marker_ring`, `minor`, `muted`, `name`, `nice_x_ticks`, `normalization`, `open_axes`, `own_x`, `panel`, `plot_bg`, `plot_edit`, `recipe`, `selection`, `series`, `sheet_cells`, `show_grid`, `show_labels`, `solid_bars`, `subtext`, `surface`, `text`, `tick`, `tick_bold`, `tick_color`, `tick_font_family`, `tick_italic`, `tick_opacity`, `title`, `version`, `x`, `y`.
+
+## Bağımsız core science girişi — Aşama 3c-2
+
+```rust
+pub fn compute_science_plan(
+    request: &serde_json::Value,
+    units: &dyn carbonplot_core::units::UnitResolver,
+) -> carbonplot_core::Result<serde_json::Value>
+```
+
+Sahibi `carbonplot_core::science`; yukarıdaki science request/result alanları
+aynıdır. PyO3 `CarbonPlotLayout::science_plan_json` wrapper'ı burada yoktur;
+JSON string parse/serialize ve Python exception sınırı hostta kalır.
+Bu Value girişinde kaynak Err dalı yoktur: fit reddi fit_notes, geçersiz
+contour/surface valid/note ile döner. Parametre eklenmesi katalog sahipliğini
+hosta verir; affine hesap sırası aynıdır. Uyumluluk hostu bilinmeyen/boyut
+hatalarında özgün katalog metnini Error Display olarak iletmelidir.

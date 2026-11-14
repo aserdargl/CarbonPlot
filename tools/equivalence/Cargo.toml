@@ -28,3 +28,7 @@ serde = { version = "1", features = ["derive"] }
 rayon = "1.10"
 carbonplot-core = { path = "../../crates/carbonplot-core" }
 serde_json = { version = "1", features = ["float_roundtrip", "arbitrary_precision", "preserve_order", "raw_value"] }
+
+[[bin]]
+name = "stage3c2"
+path = "src/stage3c2.rs"

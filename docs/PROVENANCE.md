@@ -212,3 +212,50 @@ geçerlidir; Rust integration beklentileri ve seed/probe kodu yeni yazılmışt�
 NumPy giriş üreticisi kaynak picking tarifini ve draw sırasını korur; Datenburg
 Python modüllerini import etmez. Frozen fixture hash/byte kontrolü önceki araçta
 korundu. Güncel çalıştırma kanıtı: [STAGE3A_VALIDATION.md](STAGE3A_VALIDATION.md).
+
+## Aşama 3c-2 kopya aralıkları ve uyarlamalar
+
+Kaynak: `D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_science.rs`.
+Tam dosyanın ham SHA-256'sı:
+`3ab4066f2e10435f58d1631a4b9c16a4bfa586a62c62ef9602ad379e6d97ddbe`.
+Satırlar 1 tabanlı, uçlar dahildir. Yukarıdaki statik kayıt bu aktarım için
+artık aşağıdaki dilimlerle tamamlanır.
+
+| Satırlar | Hedef / içerik |
+|---|---|
+| 13–110 | `science/mod.rs`: import, compensated toplam, Student-t, sayı/denklem metni |
+| 111–607 | `science/groups.rs`: tekrar adları, PCHIP, owned örnekler, SD/SE/CI95 ve bandlar |
+| 608–1450 | `science/fits.rs`: doğrusal/polinom/nonlinear yedi fit ve fit notları |
+| 1451–2289 | `science/field.rs`: grid, eksik hücre doldurma, bicubic, marching squares/stitching, contour/surface planı |
+| 2290–2374 | `science/mod.rs`: public compute_science_plan |
+| 2375–2575 | `science/mod.rs`: beş kaynak Rust testi |
+| 13–2374 | `tools/equivalence/src/stage3c2_original.rs`: hesap gövdeleri ve özgün katalog çağrısı |
+
+Uyarlamalar yalnız sınır/görünürlük/import düzeyindedir: accurate_numeric →
+numeric; sibling modüllerin okuduğu RawPoint/RawSeries alanları ve girişleri
+pub(super); public compute_science_plan artık `(request, &dyn UnitResolver)`
+alır ve `crate::Result<Value>` döndürür. Kaynak girişin Err dalı yoktur;
+fit hataları eskisi gibi JSON fit_notes içindedir, yeni fatal hata eklenmez.
+Arrhenius ve fit dispatch UnitResolver'ı iletir; katalogdan gelen affine'nin
+scale/offset'i okunur, `slope_k * x + offset_k` işlem sırası korunur.
+Host Error Display metni özgün katalog mesajı olmalıdır; oracle hostu özgün
+units.rs fonksiyonuna delege eder. Üretim core'una katalog kopyalanmaz.
+
+Testlerde yalnız resolver parametresi için yerel wrapper eklenir;
+`science/test_units.rs` yalnız cfg(test)/integration hostudur. Kaynak döngü
+ve ifadelerini korumak için manual_range_contains, needless_range_loop,
+type_complexity yerel Clippy istisnaları kullanılır; aritmetik değiştirilmez.
+`extract_stage3c2.py --check` her production/oracle dosyasını rustfmt sonrası
+beklenen dilimlerle tam karşılaştırır. Raw observer'ın iki tarafta aynı
+kopyası eklenir; production probe modüller birleştirilerek türetilir, gerçek
+core public API'si ayrıca karşılaştırılır.
+
+Yeni integration beklentileri `D:/MySoftware/Datenburg/tests/test_carbon_plot_science.py:50–289`
+kaynağından çevrildi; SHA-256:
+`1c76b399bb1ca45a6662c7140fafc870f80ca32508fbbbb8874f87b7b9f9c0f5`.
+`test_carbon_plot_all_types.py` SHA-256:
+`f46ddf5344a6da03caa01d96ba6a66013446e4ecb62cede934305da8c25fde13`;
+SD/large-origin fit/gap/error/band/zero-span saf beklentileri zaten stage3b.rs
+portunda bulunur ve bu aşamada yeniden geçti. Bu dosyalar salt okunur hash
+kontrolüne dahildir. Frozen fixture değişmez; yeni frozen fixture üretilmedi.
+Kanıt: [STAGE3C2_VALIDATION.md](STAGE3C2_VALIDATION.md).

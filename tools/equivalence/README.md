@@ -81,3 +81,20 @@ public API'ler gerçek core dependency'sinden ayrıca karşılaştırılır.
 Sıcaklık hostu test projesinde derlenen orijinal katalog fonksiyonuna delege eder.
 Orijinal PyO3 extension/Qt host derlenmez veya çalıştırılmaz.
 Kanıt ve sınırlar: `docs/STAGE3B_VALIDATION.md`.
+
+# Aşama 3c-2
+
+CarbonPlot kökünden:
+
+```powershell
+python tools/equivalence/extract_stage3c2.py --check
+cargo run --locked --manifest-path tools/equivalence/Cargo.toml --bin stage3c2
+cargo run --locked --release --manifest-path tools/equivalence/Cargo.toml --bin stage3c2
+```
+
+Extraction ara adımları `groups`, `fits`, `all`; her adımdan sonra core testi.
+`--check` kaynak SHA-256 ve rustfmt sonrası tüm dosya gövdelerini salt okunur
+denetler. Oracle özgün science hesaplarını ve özgün sıcaklık kataloğunu
+CarbonPlot altında derler. Gerçek core API'si, JSON string/f64 bit/fit hata
+notları ve serde öncesi raw observer ile karşılaştırılır. Frozen veri yazılmaz.
+Kapsam ve sonuç: `docs/STAGE3C2_VALIDATION.md`.
