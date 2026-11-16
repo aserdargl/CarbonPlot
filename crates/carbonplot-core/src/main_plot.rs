@@ -769,7 +769,7 @@ pub fn reframe(result: &mut Value) -> Result<(), String> {
         result["main_scene"]["axis_powers"] = state["powers"].clone();
     }
     let old = &result["main_scene"]["auto_bounds"];
-    let x = if result["analysis"]["x_is_numeric"] == false {
+    let mut x = if result["analysis"]["x_is_numeric"] == false {
         [
             old[0].as_f64().unwrap_or(-0.5),
             old[1].as_f64().unwrap_or(0.5),
@@ -784,6 +784,13 @@ pub fn reframe(result: &mut Value) -> Result<(), String> {
         &[raw[2].unwrap(), raw[3].unwrap()],
         config["zero_origin_y"] == true,
     );
+    // Datenburg Auto main 2D opts into breathing room. Explicit/manual
+    // bounds below retain priority; standalone tight-bound callers stay tight.
+    if state["auto_padding"] == true && result["analysis"]["x_is_numeric"] != false {
+        let span = x[1] - x[0];
+        if config["zero_origin"] != true { x[0] -= span * 0.05; }
+        x[1] += span * 0.05;
+    }
     if let Some(padding) = state["y_padding"].as_array().filter(|v| v.len() == 2) {
         let (mut low, mut high) = (raw[2].unwrap(), raw[3].unwrap());
         let zero = config["zero_origin_y"] == true;
@@ -812,6 +819,17 @@ pub fn reframe(result: &mut Value) -> Result<(), String> {
         y = [low - span * bottom / 100., high + span * top / 100.];
     }
     result["main_scene"]["auto_bounds"] = json!([x[0], x[1], y[0], y[1]]);
+    if state["auto_power"] == true {
+        for (axis, offset) in [("x", 0), ("y", 2)] {
+            // None means Auto; explicit zero means deliberately unscaled.
+            let power = state["powers"][axis].as_i64().unwrap_or_else(|| {
+                let magnitude = raw[offset].unwrap().abs().max(raw[offset + 1].unwrap().abs());
+                let exponent = if magnitude > 0. { magnitude.log10().floor() as i64 } else { 0 };
+                if !(-2..=3).contains(&exponent) { exponent.clamp(-12, 12) } else { 0 }
+            });
+            result["main_scene"]["axis_powers"][axis] = json!(power);
+        }
+    }
     result["main_scene"]["bounds"] = result["main_scene"]["auto_bounds"].clone();
     for (axis, offset) in [("x", 0), ("y", 2)] {
         if let Some(pair) = result["main_scene"]["manual_limits"][axis]
