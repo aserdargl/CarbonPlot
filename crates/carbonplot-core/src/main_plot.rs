@@ -166,6 +166,18 @@ fn padded_y(values: &[f64], zero: bool) -> [f64; 2] {
     }
     bounds
 }
+fn tight_bounds(values: &[f64], zero: bool) -> [f64; 2] {
+    let low = values.iter().copied().fold(f64::INFINITY, f64::min);
+    let high = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    if !low.is_finite() || !high.is_finite() || low == high {
+        return padded(values, zero);
+    }
+    if zero {
+        [0., if high > 0. { high } else { 1. }]
+    } else {
+        [low, high]
+    }
+}
 fn histogram(values: &[f64]) -> (Vec<f64>, Vec<usize>) {
     if values.is_empty() {
         return (vec![], vec![]);
@@ -279,14 +291,14 @@ fn prepare_scene(
         .ok_or("Expected main graph series")?;
     if mode == 11 {
         let map = request["map_scene"].clone();
-        return Ok(snapshot(
+        return snapshot(
             request,
             vec![],
             vec![],
             1,
             vec![],
             json!({"kind":"map","map":map,"bounds":[-180.,180.,-90.,90.],"notes":[]}),
-        ));
+        );
     }
     let is_3d = mode == 12 || entries.iter().any(|e| e["z"].is_array());
     if is_3d {
@@ -523,10 +535,13 @@ fn prepare_scene(
     let xr = if category {
         [-0.5, (entries.len() as f64 - 0.5).max(0.5)]
     } else {
-        padded(&scene.xs, config["zero_origin"] == true)
+        tight_bounds(&scene.xs, config["zero_origin"] == true)
     };
-    let yr = padded_y(&scene.ys, config["zero_origin_y"] == true);
-    if xr.iter().chain(&yr).any(|value| !value.is_finite()) {
+    let yr = tight_bounds(&scene.ys, config["zero_origin_y"] == true);
+    if xr.iter().chain(&yr).any(|value| !value.is_finite())
+        || !(xr[1] - xr[0]).is_finite()
+        || !(yr[1] - yr[0]).is_finite()
+    {
         return Err("CarbonPlot axis span exceeds the finite display range.".into());
     }
     let raw = [
@@ -536,8 +551,8 @@ fn prepare_scene(
         scene.ys.iter().copied().fold(f64::NEG_INFINITY, f64::max),
     ];
     retained_paths.extend(scene.native_paths.take().unwrap_or_default());
-    let value = json!({"kind":"cartesian","paths":scene.paths,"fills":scene.fills,"markers":scene.markers,"hits":scene.hits,"bounds":[xr[0],xr[1],yr[0],yr[1]],"raw_bounds":raw,"notes":scene.notes});
-    let mut result = snapshot(request, series, styles, count, scene.categories, value);
+    let value = json!({"kind":"cartesian","tight_bounds":true,"paths":scene.paths,"fills":scene.fills,"markers":scene.markers,"hits":scene.hits,"bounds":[xr[0],xr[1],yr[0],yr[1]],"raw_bounds":raw,"notes":scene.notes});
+    let mut result = snapshot(request, series, styles, count, scene.categories, value)?;
     if compact {
         result["result"]["main_scene"]["native_points"] = Value::Bool(true);
         // The first point remains as a nonempty series/marker descriptor.
@@ -568,7 +583,7 @@ fn snapshot(
     count: usize,
     categories: Vec<String>,
     mut scene: Value,
-) -> Value {
+) -> Result<Value, String> {
     let config = &request["config"];
     let (x_title, y_title) = axis_titles(request);
     scene["legend_style"] = legend_style(config);
@@ -596,8 +611,8 @@ fn snapshot(
         "plot_edit":{"config":config,"series":styles},"main_scene":scene
     }});
     restyle_markers(&mut result["result"]);
-    reframe(&mut result["result"]);
-    result
+    reframe(&mut result["result"])?;
+    Ok(result)
 }
 
 /// Resolve generic captions from source column labels, retaining explicit names.
@@ -736,18 +751,18 @@ pub fn restyle_markers(result: &mut Value) {
 
 /// Reframe cached geometry for presentation choices without recalculating a fit,
 /// distribution or summary (nor reading the source arrays again).
-pub fn reframe(result: &mut Value) {
+pub fn reframe(result: &mut Value) -> Result<(), String> {
     let config = result["plot_edit"]["config"].clone();
     let state = &config["_carbon_axis_state"];
     if state.is_object() {
         result["main_scene"]["axis_powers"] = state["powers"].clone();
     }
     if result["main_scene"]["kind"] != "cartesian" {
-        return;
+        return Ok(());
     }
     let raw = array(&result["main_scene"]["raw_bounds"]);
     if raw.len() != 4 || raw.iter().any(Option::is_none) {
-        return;
+        return Ok(());
     }
     if state.is_object() {
         result["main_scene"]["manual_limits"] = state["limits"].clone();
@@ -760,12 +775,12 @@ pub fn reframe(result: &mut Value) {
             old[1].as_f64().unwrap_or(0.5),
         ]
     } else {
-        padded(
+        tight_bounds(
             &[raw[0].unwrap(), raw[1].unwrap()],
             config["zero_origin"] == true,
         )
     };
-    let mut y = padded_y(
+    let mut y = tight_bounds(
         &[raw[2].unwrap(), raw[3].unwrap()],
         config["zero_origin_y"] == true,
     );
@@ -809,6 +824,19 @@ pub fn reframe(result: &mut Value) {
             }
         }
     }
+    for offset in [0, 2] {
+        let pair = &result["main_scene"]["bounds"];
+        if !pair[offset]
+            .as_f64()
+            .zip(pair[offset + 1].as_f64())
+            .is_some_and(|(low, high)| {
+                low.is_finite() && high.is_finite() && low < high && (high - low).is_finite()
+            })
+        {
+            return Err("CarbonPlot axis span exceeds the finite display range.".into());
+        }
+    }
+    Ok(())
 }
 
 // Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_main.rs:766-954
@@ -1011,14 +1039,14 @@ fn prepare_xyz(request: &Value) -> Result<Value, String> {
         }
         series.push(json!({"id":entries[s]["id"],"name":entries[s]["name"],"enabled":true,"points":inspection}));
     }
-    Ok(snapshot(
+    snapshot(
         request,
         series,
         styles,
         all.len(),
         vec![],
         json!({"kind":"xyz","paths":scene.paths,"fills":scene.fills,"markers":scene.markers,"hits":scene.hits,"labels":labels,"bounds":[-0.85,0.85,-0.85,0.85],"limits":limits,"auto_limits":auto_limits,"camera":[yaw.to_degrees(),pitch.to_degrees()],"notes":notes}),
-    ))
+    )
 }
 
 pub fn prepare(request: &Value) -> crate::Result<Value> {

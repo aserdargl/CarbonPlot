@@ -41,7 +41,7 @@ impl LayoutCore {
             scene["recipe"]["x_title"] = x;
             scene["recipe"]["y_title"] = y;
             scene["recipe"]["show_grid"] = config["grid_visible"].clone();
-            crate::main_plot::reframe(scene);
+            crate::main_plot::reframe(scene).map_err(message)?;
         } else {
             self.main_plot_style_json(&config.to_string(), &styles.to_string(), names)?;
         }

@@ -248,7 +248,7 @@ impl LayoutCore {
         scene["recipe"]["x_title"] = x_title;
         scene["recipe"]["y_title"] = y_title;
         scene["recipe"]["show_grid"] = config["grid_visible"].clone();
-        crate::main_plot::reframe(scene);
+        crate::main_plot::reframe(scene).map_err(message)?;
         crate::main_plot::restyle_markers(scene);
         Ok(result.to_string())
     }

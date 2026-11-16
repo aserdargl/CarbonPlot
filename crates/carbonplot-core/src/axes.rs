@@ -478,7 +478,12 @@ fn build_linear_ticks(
     (major, minor)
 }
 
-fn compute_y_domain(values: &[f64], chart_type: &str, use_log: bool) -> ([f64; 2], usize) {
+fn compute_y_domain(
+    values: &[f64],
+    chart_type: &str,
+    use_log: bool,
+    tight: bool,
+) -> ([f64; 2], usize) {
     if use_log {
         let mut omitted = 0usize;
         let mut pos = Vec::new();
@@ -496,6 +501,9 @@ fn compute_y_domain(values: &[f64], chart_type: &str, use_log: bool) -> ([f64; 2
         }
         let min_v = pos.iter().copied().fold(f64::INFINITY, f64::min);
         let max_v = pos.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        if tight && max_v > min_v {
+            return ([min_v.log10(), max_v.log10()], omitted);
+        }
         let mut y_min = min_v.log10().floor();
         let mut y_max = max_v.log10().ceil();
         if (y_max - y_min) < 1.0 {
@@ -514,13 +522,18 @@ fn compute_y_domain(values: &[f64], chart_type: &str, use_log: bool) -> ([f64; 2
     }
     let raw_min = finite.iter().copied().fold(f64::INFINITY, f64::min);
     let raw_max = finite.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-    let mut y_min =
-        if raw_min >= 0.0 || matches!(chart_type, "grouped_bar" | "stacked_bar" | "area") {
-            0.0_f64.min(raw_min)
-        } else {
-            raw_min
-        };
-    let mut y_max = raw_max;
+    let mut y_min = if (raw_min >= 0.0 && (!tight || raw_min <= raw_max * 0.12))
+        || matches!(chart_type, "grouped_bar" | "stacked_bar" | "area")
+    {
+        0.0_f64.min(raw_min)
+    } else {
+        raw_min
+    };
+    let mut y_max = if tight && matches!(chart_type, "grouped_bar" | "stacked_bar" | "area") {
+        raw_max.max(0.0)
+    } else {
+        raw_max
+    };
     if (y_max - y_min).abs() < 1e-12 {
         let delta = y_max.abs().max(1.0) * 0.2;
         if y_min == 0.0 {
@@ -529,7 +542,7 @@ fn compute_y_domain(values: &[f64], chart_type: &str, use_log: bool) -> ([f64; 2
             y_min -= delta;
             y_max += delta;
         }
-    } else {
+    } else if !tight {
         let span = y_max - y_min;
         y_max += span * 0.08;
         if y_min < 0.0 {
@@ -1023,6 +1036,7 @@ fn compute_axis_plan_impl(
     let x_unit = request["x_unit"].as_str().unwrap_or("");
     let lang = request["lang"].as_str().unwrap_or("TR");
     let nice_x_ticks = request["nice_x_ticks"].as_bool().unwrap_or(false);
+    let tight = request["tight_bounds"].as_bool().unwrap_or(false);
 
     let log_x = request["log_x"].as_bool().unwrap_or(false);
     let log_y = request["log_y"].as_bool().unwrap_or(false);
@@ -1182,7 +1196,9 @@ fn compute_axis_plan_impl(
             } else {
                 let span = max_x - min_x;
                 let bar = matches!(chart_type, "grouped_bar" | "stacked_bar");
-                if use_log_x {
+                if tight && !bar {
+                    [min_x, max_x]
+                } else if use_log_x {
                     let pad = if bar { span * 0.14 } else { span * 0.06 };
                     [min_x - pad, max_x + pad]
                 } else if !bar && nice_x_ticks {
@@ -1253,7 +1269,7 @@ fn compute_axis_plan_impl(
         }
     }
 
-    let (mut auto_y, omitted_log_y) = compute_y_domain(&y1_values, chart_type, use_log_y);
+    let (mut auto_y, omitted_log_y) = compute_y_domain(&y1_values, chart_type, use_log_y, tight);
 
     // 3. Evaluate Broken Y1 Axis (linear non-matrix).
     let mut y_break: Option<YBreakPlan> = None;
@@ -1389,7 +1405,7 @@ fn compute_axis_plan_impl(
                 }
             }
         }
-        let (y2_domain, omitted) = compute_y_domain(&y2_vals, chart_type, use_log_y2);
+        let (y2_domain, omitted) = compute_y_domain(&y2_vals, chart_type, use_log_y2, tight);
         omitted_log_y2 = omitted;
         let (y2_ticks, y2_minor) = if use_log_y2 {
             build_log_ticks(y2_domain[0], y2_domain[1], reverse_y, log_superscript)
@@ -1486,6 +1502,7 @@ fn compute_axis_plan_impl(
     };
 
     Ok(json!({
+        "tight_bounds": tight,
         "auto_bounds": [auto_x[0], auto_x[1], auto_y[0], auto_y[1]],
         "x_domain": x_domain,
         "y_domain": y_domain,

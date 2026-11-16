@@ -149,7 +149,7 @@ fn cached_markers_zero_origin_and_zero_span() {
         req["config"]["zero_origin_y"] = json!(true);
         let mut r = scene(&req);
         let analysis = r["analysis"].clone();
-        main_plot::reframe(&mut r);
+        main_plot::reframe(&mut r).unwrap();
         assert_eq!(r["main_scene"]["bounds"][2], 0.);
         assert!(r["main_scene"]["bounds"][3].as_f64().unwrap() > 0.);
         assert_eq!(r["analysis"], analysis);

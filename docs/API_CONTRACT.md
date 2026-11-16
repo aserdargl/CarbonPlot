@@ -1877,4 +1877,19 @@ hatalarında özgün katalog metnini Error Display olarak iletmelidir.
 
 ## Stage 5a: independent provider metadata
 
+### P15/P16 refresh (2026-11-16)
+
+Main cartesian snapshots acknowledge `main_scene.tight_bounds = true`. Automatic
+numeric limits use all prepared primitives (errors, stacks and fits), without
+implicit padding; constant series retain a finite viewing span. Explicit zero
+origins, category extents, padding and manual limits retain their priority.
+Initial preparation and cached style reframing reject nonfinite or overflowing
+axis spans with `ValueError: CarbonPlot axis span exceeds the finite display range.`
+Both Python snapshot/style transports propagate that error. Rust `main_plot::reframe`
+now returns `Result<(), String>`; Rust callers must propagate or handle it.
+The additive JSON acknowledgement and corrected bounds preserve the Python call
+signatures, capability list and ABI 1 / package version 0.1.0, matching Datenburg's
+already deployed P16 downstream patches. Consumers pin the new wheel checksum and
+clean source commit. XYZ preparation and raster bytes are unchanged.
+
 `carbonplot_abi_version() -> int` returns **1**; `carbonplot_version() -> str` returns the crate version; `carbonplot_capabilities() -> list[str]` advertises exactly the nine existing callable capabilities. These three metadata functions extend module introspection only. Python methods, JSON and numerical behavior are unchanged. Datenburg ABI 11 is not claimed. The Windows release uses PyO3 `abi3-py310` and links `python3.dll`; `scripts/package_py.py --output <directory>` builds a cp310-abi3-win_amd64 wheel plus a SHA-256 manifest and the identical neutral publication source. Cross-interpreter runtime verification remains a downstream Sandbox gate.
