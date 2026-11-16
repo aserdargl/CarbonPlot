@@ -788,7 +788,9 @@ pub fn reframe(result: &mut Value) -> Result<(), String> {
     // bounds below retain priority; standalone tight-bound callers stay tight.
     if state["auto_padding"] == true && result["analysis"]["x_is_numeric"] != false {
         let span = x[1] - x[0];
-        if config["zero_origin"] != true { x[0] -= span * 0.05; }
+        if config["zero_origin"] != true {
+            x[0] -= span * 0.05;
+        }
         x[1] += span * 0.05;
     }
     if let Some(padding) = state["y_padding"].as_array().filter(|v| v.len() == 2) {
@@ -823,9 +825,20 @@ pub fn reframe(result: &mut Value) -> Result<(), String> {
         for (axis, offset) in [("x", 0), ("y", 2)] {
             // None means Auto; explicit zero means deliberately unscaled.
             let power = state["powers"][axis].as_i64().unwrap_or_else(|| {
-                let magnitude = raw[offset].unwrap().abs().max(raw[offset + 1].unwrap().abs());
-                let exponent = if magnitude > 0. { magnitude.log10().floor() as i64 } else { 0 };
-                if !(-2..=3).contains(&exponent) { exponent.clamp(-12, 12) } else { 0 }
+                let magnitude = raw[offset]
+                    .unwrap()
+                    .abs()
+                    .max(raw[offset + 1].unwrap().abs());
+                let exponent = if magnitude > 0. {
+                    magnitude.log10().floor() as i64
+                } else {
+                    0
+                };
+                if !(-2..=3).contains(&exponent) {
+                    exponent.clamp(-12, 12)
+                } else {
+                    0
+                }
             });
             result["main_scene"]["axis_powers"][axis] = json!(power);
         }
