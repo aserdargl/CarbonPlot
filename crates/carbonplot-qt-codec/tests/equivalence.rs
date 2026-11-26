@@ -1,7 +1,9 @@
 //! Source oracle: independently extracted, hash-checked original functions.
 #[path = "../../../tools/equivalence/src/stage4b_original.rs"]
 mod original;
+use carbonplot_core::{layout::LayoutCore, paint::PathTileIndex};
 use carbonplot_qt_codec as codec;
+use serde_json::json;
 
 fn template(shape: &str) -> Vec<u8> {
     let mut out = vec![0; 32];
@@ -124,7 +126,12 @@ pub fn run() {
                 codec::tiles(&dense, d, r, dpr, 10.),
                 original::tiles(&dense, d, r, dpr, 10.)
             );
-            comparisons += 1;
+            let index = PathTileIndex::new(&dense).unwrap();
+            assert_eq!(
+                codec::indexed_tiles(&dense, Some(&index), d, r, dpr, 10.),
+                original::tiles(&dense, d, r, dpr, 10.)
+            );
+            comparisons += 2;
             let mut reverse = dense;
             reverse.reverse();
             assert_eq!(
@@ -162,4 +169,39 @@ pub fn run() {
 #[test]
 fn source_byte_equivalence() {
     run();
+}
+
+#[test]
+fn retained_tile_index_preserves_duplicates_and_large_origins_across_source_changes() {
+    let origin = 1e15;
+    let mut x: Vec<_> = (0..12_000).map(|i| origin + i as f64 / 8.).collect();
+    let y: Vec<_> = (0..x.len()).map(|i| (i as f64 / 8.).sin()).collect();
+    let mut layout = LayoutCore::new();
+    for sorted in [true, false, true] {
+        let request = json!({"config": {"plot_type": 2}, "entries": [{
+            "id": "trace", "name": "A", "x": x, "y": y,
+        }]});
+        layout.main_plot_render_snapshot(request).unwrap();
+        let points = layout.main_native_path(0).unwrap();
+        let index = layout.main_tile_index(0);
+        assert_eq!(index.is_some(), sorted);
+        for d in [
+            [origin, origin + 1_500., -1., 1.],
+            [origin + 48., origin + 48.25, -1., 1.],
+        ] {
+            for width in [760., -760., 0.] {
+                let plot = [13.25, 20., width, 400.];
+                for dpr in [1., 1.25, 1.5, 2.] {
+                    assert_eq!(
+                        codec::indexed_tiles(points, index, d, plot, dpr, 8.25),
+                        original::tiles(points, d, plot, dpr, 8.25)
+                    );
+                }
+            }
+        }
+        // Same-sized inputs can replace their order. Equal source coordinates
+        // remain adjacent once the reversed pair is restored.
+        x.swap(99, 100);
+        x[200] = x[199];
+    }
 }

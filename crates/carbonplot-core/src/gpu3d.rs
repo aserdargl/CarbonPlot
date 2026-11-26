@@ -5,6 +5,9 @@ use super::*;
 
 pub fn payload(scene: &Scene3D, style_json: &str) -> Result<(String, Vec<u8>), String> {
     let style: Style = serde_json::from_str(style_json).map_err(|e| e.to_string())?;
+    if scene.vertices.iter().any(|vertex| !vertex.sample) {
+        return Err(String::from("A cropped matrix uses CPU preview"));
+    }
     if style.palette.len() < 2
         || ![
             "surface",
@@ -91,37 +94,62 @@ fn encode(scene: &Scene3D, style: &Style) -> (String, Vec<u8>) {
             bytes.extend_from_slice(&(value as f32).to_le_bytes());
         }
     }
+    let mut titles = scene.labels.clone();
+    let has_colorbar =
+        ["surface", "surface_wire", "wireframe", "hidden_line"].contains(&style.mode.as_str());
+    let mut colorbar_labels = has_colorbar
+        .then(|| scene.precise_colorbar_labels())
+        .flatten();
     let ticks: Vec<_> = (0..3)
         .map(|axis| {
-            (0..=4)
+            let [low, high] = scene.limits[axis];
+            let coordinates: Vec<_> = (0..=4)
                 .map(|i| {
                     let t = i as f64 / 4.;
-                    let mut coordinate =
-                        scene.limits[axis][0] + t * (scene.limits[axis][1] - scene.limits[axis][0]);
-                    if !scene.categories[axis].is_empty() {
-                        coordinate = coordinate.round();
-                    }
-                    let value = coordinate;
-                    let value = if scene.log_axes[axis] {
-                        10_f64.powf(value)
+                    let coordinate = low + t * (high - low);
+                    if scene.categories[axis].is_empty() {
+                        coordinate
                     } else {
-                        value
-                    };
-                    let label = scene.categories[axis]
-                        .get(coordinate as usize)
-                        .cloned()
-                        .unwrap_or_else(|| axis_tick_label(value));
-                    json!({"position": (coordinate - scene.limits[axis][0]) /
-            (scene.limits[axis][1] - scene.limits[axis][0]) - 0.5, "label": label})
+                        coordinate.round()
+                    }
+                })
+                .collect();
+            let ticks = scene.axis_tick_labels(axis, &coordinates, style);
+            if let Some(power) = ticks.refined_power {
+                titles[axis] = ticks.title(&scene.labels[axis]);
+                if power != 0 {
+                    titles[axis].push_str(&format!(" ×10^{power}"));
+                }
+                if axis == 2 && has_colorbar && colorbar_labels.is_none() {
+                    colorbar_labels = Some(
+                        coordinates
+                            .iter()
+                            .map(|&value| axis_tick_label(scene.raw_axis_value(axis, value)))
+                            .collect(),
+                    );
+                }
+            }
+            coordinates
+                .into_iter()
+                .zip(ticks.labels)
+                .map(|(coordinate, label)| {
+                    json!({"position": (coordinate - low) / (high - low) - 0.5, "label": label})
                 })
                 .collect::<Vec<_>>()
         })
         .collect();
-    (json!({"version":1,"vertices":n,"byteLength":bytes.len(),"offsets":{
+    let mut meta = json!({"version":1,"vertices":n,"byteLength":bytes.len(),"offsets":{
         "positions":0,"colors":colors,"raw":raw,"identities":identities,
         "triangles":triangles,"lines":lines,"normals":normals},"triangleIndices":scene.triangles.len()*3,
         "lineIndices":scene.lines.len()*2,"mode":style.mode,"labels":scene.labels,
         "names":scene.names,"ticks":ticks,"palette":style.palette,
         "lighting":style.smooth,"pointSize":style.sizes.first().copied().unwrap_or(7.),
-        "limits":scene.limits,"logAxes":scene.log_axes}).to_string(), bytes)
+        "limits":scene.limits,"logAxes":scene.log_axes});
+    if titles != scene.labels {
+        meta["axis_titles"] = json!(titles);
+    }
+    if let Some(labels) = colorbar_labels {
+        meta["colorbar_labels"] = json!(labels);
+    }
+    (meta.to_string(), bytes)
 }

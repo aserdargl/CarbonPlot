@@ -367,11 +367,14 @@ pub(super) fn compute_contour_scene(request: &Value, tr: bool) -> Value {
     let ny = 44usize;
     let mut field = vec![vec![0.0; nx]; ny];
     let mut band_indices = Vec::with_capacity(nx * ny);
+    let x_knots = crate::matrix_axis::field_knots(&col_labels);
+    let y_knots = crate::matrix_axis::field_knots(&row_labels);
 
     for r in 0..ny {
-        let v = r as f64 / ((ny - 1) as f64);
+        let v = crate::matrix_axis::field_index(y_knots.as_deref(), r as f64 / ((ny - 1) as f64));
         for c in 0..nx {
-            let u = c as f64 / ((nx - 1) as f64);
+            let u =
+                crate::matrix_axis::field_index(x_knots.as_deref(), c as f64 / ((nx - 1) as f64));
             let tv = sample_bicubic_clamped(&transformed_matrix, u, v);
             field[r][c] = tv;
             let norm = ((tv - t_min) / t_span).clamp(0.0, 1.0);

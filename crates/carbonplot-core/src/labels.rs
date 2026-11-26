@@ -5,12 +5,14 @@ use std::collections::{HashMap, HashSet};
 
 type Rect = [f64; 4]; // x, y, width, height, matching QRectF arithmetic
 const CELL: f64 = 32.0;
+const DENSE_CELL: f64 = 8.0;
+const DENSE_MARKER_COUNT: usize = 100_000;
 
 fn intersects(a: Rect, b: Rect) -> bool {
     a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3]
 }
-fn cell(x: f64, y: f64) -> (i64, i64) {
-    ((x / CELL).floor() as i64, (y / CELL).floor() as i64)
+fn cell(x: f64, y: f64, size: f64) -> (i64, i64) {
+    ((x / size).floor() as i64, (y / size).floor() as i64)
 }
 fn rounded_bits(value: f64) -> u64 {
     let rounded = value.round_ties_even();
@@ -26,9 +28,23 @@ pub fn layout(
     candidates: Vec<(f64, f64, String, f64)>,
     plot: Rect,
 ) -> Vec<(usize, Rect)> {
+    let cell_size = if markers.len() >= DENSE_MARKER_COUNT {
+        DENSE_CELL
+    } else {
+        CELL
+    };
+    layout_in_grid(markers, candidates, plot, cell_size)
+}
+
+fn layout_in_grid(
+    markers: Vec<[f64; 2]>,
+    candidates: Vec<(f64, f64, String, f64)>,
+    plot: Rect,
+    cell_size: f64,
+) -> Vec<(usize, Rect)> {
     let mut grid = HashMap::<(i64, i64), Vec<[f64; 2]>>::new();
     for point in &markers {
-        grid.entry(cell(point[0], point[1]))
+        grid.entry(cell(point[0], point[1], cell_size))
             .or_default()
             .push(*point);
     }
@@ -74,8 +90,8 @@ pub fn layout(
                     && point[1] >= top
                     && point[1] <= bottom
             };
-            let (x0, y0) = cell(left, top);
-            let (x1, y1) = cell(right, bottom);
+            let (x0, y0) = cell(left, top, cell_size);
+            let (x1, y1) = cell(right, bottom, cell_size);
             let cells = (i128::from(x1) - i128::from(x0) + 1)
                 .checked_mul(i128::from(y1) - i128::from(y0) + 1)
                 .unwrap_or(i128::MAX);
@@ -115,5 +131,33 @@ mod tests {
         assert_eq!(rounded_bits(-0.), rounded_bits(0.));
         assert_eq!(rounded_bits(0.5), rounded_bits(0.));
         assert_eq!(rounded_bits(1.5), rounded_bits(2.));
+    }
+
+    #[test]
+    fn smaller_cells_preserve_exact_label_placement_in_dense_scenes() {
+        let markers: Vec<_> = (0..DENSE_MARKER_COUNT)
+            .map(|i| {
+                let x = (i % 8192) as f64 / 32.;
+                let y = (x / 20.).sin() * 52. + (i / 8192) as f64 * 0.25;
+                [x - 8., y + 64.]
+            })
+            .collect();
+        let mut candidates: Vec<_> = markers
+            .iter()
+            .enumerate()
+            .map(|(i, &[x, y])| (x, y, (i % 127).to_string(), 18. + (i % 9) as f64))
+            .collect();
+        // An inclusive cell edge, the nearby-marker exemption, duplicate text,
+        // clipped candidates and the oversized-query fallback all stay exact.
+        candidates.extend([
+            (8., 8., "edge".into(), 16.),
+            (8., 8., "edge".into(), 16.),
+            (16., 8., "wide".into(), 1e8),
+            (0., -32., "clipped".into(), 32.),
+        ]);
+        let plot = [-16., -16., 300., 160.];
+        let reference = layout_in_grid(markers.clone(), candidates.clone(), plot, CELL);
+        assert!(!reference.is_empty());
+        assert_eq!(layout(markers, candidates, plot), reference);
     }
 }

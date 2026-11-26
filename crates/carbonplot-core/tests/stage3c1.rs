@@ -51,6 +51,69 @@ fn pick(s: &Scene3D, xy: [f64; 2], radius: f64) -> Value {
 }
 
 #[test]
+fn nearby_large_xyz_values_have_distinct_cpu_and_gpu_labels() {
+    let origin = 1e12;
+    let mut s = scene(json!({
+        "matrix": [[origin, origin+1.], [origin+3., origin+4.]],
+        "x_labels": ["1000000000000", "1000000000004"],
+        "y_labels": ["-1000000000000", "-999999999996"],
+    }));
+    for power in [0, 3] {
+        let style = json!({
+            "mode":"surface",
+            "main_tick_labels":{"powers":[power, 0, 0],"digits":3},
+        });
+        let cpu = packet(&mut s, &json!({}), &style, 760, 500, false);
+        let (meta, _) = gpu3d::payload(&s, &style.to_string()).unwrap();
+        let gpu: Value = serde_json::from_str(&meta).unwrap();
+        for (axis, title) in ["X (+1e12)", "Y (-1e12)", "Z (+1e12)"].iter().enumerate() {
+            assert_eq!(cpu["axes"][axis]["title"], *title);
+            let gpu_title = if axis == 0 && power != 0 {
+                format!("{title} ×10^{power}")
+            } else {
+                (*title).to_owned()
+            };
+            assert_eq!(gpu["axis_titles"][axis], gpu_title);
+            let ticks = cpu["axes"][axis]["ticks"].as_array().unwrap();
+            let start = if axis == 1 { -origin } else { origin };
+            assert_eq!(ticks.len(), 5);
+            let multiplier = 10_f64.powi(if axis == 0 { power } else { 0 });
+            for (i, tick) in ticks.iter().enumerate() {
+                assert_eq!(tick["value"], start + i as f64);
+                let text = tick["text"].as_str().unwrap();
+                assert_eq!(text, gpu["ticks"][axis][i]["label"]);
+                assert_eq!(start + text.parse::<f64>().unwrap() * multiplier, start + i as f64);
+            }
+        }
+        assert_eq!(gpu["labels"], json!(["X", "Y", "Z"]));
+        assert_eq!(gpu["colorbar_labels"], cpu["colorbar_labels"]);
+        for (i, label) in cpu["colorbar_labels"].as_array().unwrap().iter().enumerate() {
+            assert_eq!(label.as_str().unwrap().parse::<f64>().unwrap(), origin + i as f64);
+        }
+    }
+}
+
+#[test]
+fn ordinary_and_categorical_xyz_labels_keep_the_existing_format() {
+    let mut s = scene(json!({
+        "matrix": [[0., 1.], [3., 4.]], "x_labels": ["north", "south"]
+    }));
+    let style = json!({"mode":"surface"});
+    let cpu = packet(&mut s, &json!({}), &style, 760, 500, false);
+    let (meta, _) = gpu3d::payload(&s, &style.to_string()).unwrap();
+    let gpu: Value = serde_json::from_str(&meta).unwrap();
+    let axes = cpu["axes"].as_array().unwrap();
+    assert!(axes.iter().all(|axis| axis.get("refined_tick_power").is_none()));
+    assert!(cpu.get("colorbar_labels").is_none());
+    assert!(gpu.get("colorbar_labels").is_none());
+    assert!(gpu.get("axis_titles").is_none());
+    assert_eq!(cpu["axes"][0]["ticks"][0]["text"], "north");
+    assert_eq!(cpu["axes"][0]["ticks"][1]["text"], "south");
+    assert_eq!(cpu["axes"][2]["ticks"][4]["text"], "4");
+    assert_eq!(gpu["ticks"][2][4]["label"], "4");
+}
+
+#[test]
 fn frozen_raster_golden_ten_cases_all_workers() {
     let golden: Value = serde_json::from_str(include_str!(
         "../../../fixtures/carbon_plot_3d_raster_golden.json"
@@ -665,4 +728,36 @@ fn gpu_modes_lengths_invalid_material_camera_and_no_decimation() {
             baseline = Some(output);
         }
     }
+}
+
+#[test]
+fn indexed_closed_mesh_preserves_vertical_faces_and_checks_indices() {
+    let points = json!([[0.,0.,0.],[0.,0.,1.],[0.,1.,0.],[1.,0.,0.]]);
+    let faces = json!([[0,2,1],[0,1,3],[0,3,2],[1,2,3]]);
+    let mut s = scene(json!({"mode":"surface","series":[
+        {"points":points,"triangles":faces},
+        {"points":[[0.,0.,1.],[0.,1.,1.]],"triangles":[],"segments":[[0,1]]}
+    ]}));
+    assert_eq!(stats(&s)["triangles"], 4);
+    assert_eq!(stats(&s)["segments"], 7);
+    let style = json!({"mode":"surface","solid_surfaces":true,"smooth":false,
+                       "line_series":[1],"colors":[[30,120,180,240],[230,23,12,255]]});
+    let (p, pixels) = draw(&mut s,&json!({}),&style,480,400);
+    assert_eq!(p["triangle_count"],4);
+    assert!(pixels.chunks_exact(4).any(|p| p[2]>100 && p[1]>70 && p[0]<45));
+    assert!(pixels.chunks_exact(4).any(|p| p[0]>150 && p[1]<50));
+    for face in [json!([0,1,4]),json!([0,1,2])] {
+        let input=json!({"mode":"surface","series":[{"points":[[0,0,0],[0,0,1],null],"triangles":[face]}]});
+        assert!(Scene3D::from_json(&input.to_string()).is_err());
+    }
+}
+
+#[test]
+fn top_engineering_camera_has_positive_x_right_and_positive_y_up() {
+    let mut s = scene(json!({"mode":"points","series":[{"points":[[0,0,0],[1,0,0],[0,1,0]]}]}));
+    let p = packet(&mut s,&json!({"yaw":0,"pitch":90,"view_up":[0,1,0]}),&json!({"mode":"points"}),480,320,false);
+    let samples=p["samples"].as_array().unwrap();
+    let at=|i:usize,k:usize| samples[i]["point"][k].as_f64().unwrap();
+    assert!(at(1,0)>at(0,0));
+    assert!(at(2,1)<at(0,1));
 }

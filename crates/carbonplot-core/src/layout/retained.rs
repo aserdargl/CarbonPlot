@@ -9,8 +9,10 @@ use super::*;
 impl LayoutCore {
     /// Complete owned snapshot, before host transport conversion.
     pub fn main_plot_snapshot(&mut self, request: Value) -> Result<Value> {
+        let request = crate::view_transform::prepare_request(request).map_err(message)?;
         let result = crate::main_plot::prepare(&request).map_err(message)?;
         self.main_pick_index = None;
+        self.main_ordered_line = false;
         self.main_request = Some(request);
         self.main_result = Some(result.clone());
         Ok(result)
@@ -18,6 +20,7 @@ impl LayoutCore {
 
     /// Retain all source points and paths; the host owns Python fingerprinting.
     pub fn main_plot_render_snapshot(&mut self, request: Value) -> Result<Value> {
+        let request = crate::view_transform::prepare_request(request).map_err(message)?;
         if self.main_request.as_ref() == Some(&request) {
             if let Some(result) = self
                 .main_result
@@ -32,7 +35,20 @@ impl LayoutCore {
         if result["result"]["main_scene"]["native_points"] == true {
             result["result"]["main_scene"]["geometry_revision"] = Value::from(self.main_generation);
         }
+        let scene_paths = &result["result"]["main_scene"]["paths"];
+        self.main_tile_indices = paths
+            .iter()
+            .enumerate()
+            .map(|(index, points)| {
+                if scene_paths[index]["role"] == "line" {
+                    crate::paint::PathTileIndex::new(points)
+                } else {
+                    None
+                }
+            })
+            .collect();
         self.main_paths = paths;
+        self.main_ordered_line = false;
         self.main_pick_index = if result["result"]["main_scene"]["native_points"] == true {
             crate::picking::PickIndex::new(&request)
         } else {
@@ -41,6 +57,30 @@ impl LayoutCore {
         self.main_request = Some(request);
         self.main_result = Some(result.clone());
         Ok(result)
+    }
+
+    /// Install a compact line without serializing its coordinates into JSON.
+    pub fn main_plot_ordered_line(&mut self, request: Value, points: &[[f64; 2]]) -> Result<Value> {
+        let mut result = crate::main_plot::prepare_ordered_line(&request, points).map_err(message)?;
+        self.main_generation = self.main_generation.wrapping_add(1);
+        result["result"]["main_scene"]["geometry_revision"] = Value::from(self.main_generation);
+        self.main_pick_index = Some(crate::picking::PickIndex::from_ordered_line(points));
+        self.main_paths = vec![points.iter().copied().map(Some).collect()];
+        self.main_tile_indices = vec![crate::paint::PathTileIndex::new(&self.main_paths[0])];
+        self.main_ordered_line = true;
+        self.main_request = Some(request);
+        self.main_result = Some(result.clone());
+        Ok(result)
+    }
+
+    pub(crate) fn restore_main_line_arrays(&mut self) {
+        if self.main_ordered_line {
+            let entry = &mut self.main_request.as_mut().unwrap()["entries"][0];
+            let path = &self.main_paths[0];
+            entry["x"] = Value::Array(path.iter().flatten().map(|p| Value::from(p[0])).collect());
+            entry["y"] = Value::Array(path.iter().flatten().map(|p| Value::from(p[1])).collect());
+            self.main_ordered_line = false;
+        }
     }
 
     /// Inputs retained for the future Python points/Qt codec adapters.
@@ -103,6 +143,10 @@ impl LayoutCore {
             .get(index)
             .map(Vec::as_slice)
             .ok_or_else(|| message("No native path"))
+    }
+
+    pub fn main_tile_index(&self, index: usize) -> Option<&crate::paint::PathTileIndex> {
+        self.main_tile_indices.get(index)?.as_ref()
     }
     /// Neutral path elements and final move index; Qt serialization stays in host.
     pub fn main_plot_path(

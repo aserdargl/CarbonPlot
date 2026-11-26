@@ -1,4 +1,83 @@
 use super::*;
+use rayon::prelude::*;
+
+const PARALLEL_PROJECTION_MIN_VERTICES: usize = 65_536;
+
+struct Projection {
+    yaw: (f64, f64),
+    pitch: (f64, f64),
+    perspective: Option<(f64, f64)>,
+    basis: Option<[V3; 3]>,
+    axis_scale: Option<V3>,
+    center: [f64; 2],
+    scale: f64,
+}
+
+fn cross(a: V3, b: V3) -> V3 {
+    [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]]
+}
+
+impl Projection {
+    fn new(camera: &Camera, rect: [f64; 4], limits: [[f64; 2]; 3]) -> Self {
+        let axis_scale = camera.equal_scale.then(|| {
+            let spans = limits.map(|[min, max]| max - min);
+            let max_span = spans.into_iter().fold(0., f64::max);
+            spans.map(|span| span / max_span)
+        });
+        let basis = camera.view_up.map(|up| {
+            let (sy, cy) = camera.yaw.to_radians().sin_cos();
+            let (sp, cp) = camera.pitch.to_radians().sin_cos();
+            let direction = [sy * cp, cy * cp, sp];
+            let mut right = cross(up, direction);
+            if dot(right, right) < 1e-20 {
+                right = cross([1., 0., 0.], direction);
+                if dot(right, right) < 1e-20 {
+                    right = cross([0., 1., 0.], direction);
+                }
+            }
+            let right = unit(right);
+            [right, cross(direction, right), direction]
+        });
+        Self {
+            basis,
+            yaw: camera.yaw.to_radians().sin_cos(),
+            pitch: camera.pitch.to_radians().sin_cos(),
+            perspective: (camera.projection == "perspective")
+                .then(|| (camera.distance, 1. / (camera.fov.to_radians() / 2.).tan())),
+            axis_scale,
+            center: [
+                rect[0] + rect[2] * (0.5 + camera.pan[0]),
+                rect[1] + rect[3] * (0.5 + camera.pan[1]),
+            ],
+            scale: rect[2].min(rect[3]) * 0.57 * camera.zoom,
+        }
+    }
+
+    fn project(&self, mut q: V3) -> [f64; 4] {
+        if let Some(axis_scale) = self.axis_scale {
+            for (coordinate, scale) in q.iter_mut().zip(axis_scale) {
+                *coordinate *= scale;
+            }
+        }
+        let (sy, cy) = self.yaw;
+        let (sp, cp) = self.pitch;
+        let x = cy * q[0] - sy * q[1];
+        let d = sy * q[0] + cy * q[1];
+        let y = cp * q[2] - sp * d;
+        let depth = cp * d + sp * q[2];
+        let [x, y, depth] = self.basis.map_or([x, y, depth], |basis| basis.map(|v| dot(v, q)));
+        let (w, factor) = self
+            .perspective
+            .map_or((1., 1.), |(distance, factor)| (distance - depth, factor));
+        // Keep the original f64 operation order for sampling and raster depth.
+        [
+            self.center[0] + (x * factor / w) * self.scale,
+            self.center[1] - (y * factor / w) * self.scale,
+            depth,
+            1. / w,
+        ]
+    }
+}
 // Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_3d.rs:297-805
 // Source file SHA-256: 1c2afd39ec45302f2afd3b32a011c7d57a809fe441df4235bf7f8291b0c7bb96
 impl Scene3D {
@@ -63,6 +142,8 @@ impl Scene3D {
             input.series = vec![Series {
                 id: "matrix".into(),
                 name: "Surface".into(),
+                triangles: None,
+                segments: None,
                 points,
             }];
             Some((rows, cols))
@@ -100,9 +181,17 @@ impl Scene3D {
         {
             return Err(String::from("No finite 3D samples in the selected scales."));
         }
+        let mut clip_axes = [false; 2];
         for a in 0..3 {
-            if let Some(requested) = input.limits {
-                let mut p = requested[a];
+            let matrix_limit = if matrix_shape.is_some() && a < 2 && categories[a].is_empty() {
+                input.matrix_axis_limits[a]
+            } else {
+                None
+            };
+            if a < 2 {
+                clip_axes[a] = matrix_limit.is_some();
+            }
+            if let Some(mut p) = input.limits.map(|limits| limits[a]).or(matrix_limit) {
                 if !p.iter().all(|v| v.is_finite())
                     || p[0] >= p[1]
                     || input.log_axes[a] && p[0] <= 0.
@@ -140,6 +229,7 @@ impl Scene3D {
             frame: None,
             vertex_colors: None,
             generation: 0,
+            sample_count: 0,
         };
         for (series, s) in input.series.iter().enumerate() {
             let mut map = vec![None; s.points.len()];
@@ -161,10 +251,11 @@ impl Scene3D {
                         series,
                         index,
                         normal: [0.; 3],
+                        sample: true,
                     });
                     map[index] = Some(id);
                     if let Some(prev) = prev {
-                        if ["lines", "line_points", "points"].contains(&result.mode.as_str()) {
+                        if s.segments.is_none() && ["lines", "line_points", "points"].contains(&result.mode.as_str()) {
                             result.lines.push((prev, id));
                         }
                     }
@@ -172,6 +263,32 @@ impl Scene3D {
                 } else {
                     prev = None;
                 }
+            }
+            if let Some(segments) = &s.segments {
+                for &[a, b] in segments {
+                    let vertex = |index: usize| map.get(index).copied().flatten()
+                        .ok_or_else(|| "Mesh segment references a missing or nonfinite vertex".to_owned());
+                    result.lines.push((vertex(a)?, vertex(b)?));
+                }
+            }
+            if let Some(faces) = &s.triangles {
+                if !["surface", "wireframe"].contains(&result.mode.as_str()) {
+                    return Err("Triangle connectivity requires a surface or wireframe".into());
+                }
+                let mut edges = std::collections::BTreeSet::new();
+                for face in faces {
+                    let vertex = |index: usize| map.get(index).copied().flatten()
+                        .ok_or_else(|| "Mesh face references a missing or nonfinite vertex".to_owned());
+                    let [a, b, c] = *face;
+                    let triangle = [vertex(a)?, vertex(b)?, vertex(c)?];
+                    result.triangles.push(triangle);
+                    for (a, b) in [(triangle[0], triangle[1]), (triangle[1], triangle[2]),
+                                   (triangle[2], triangle[0])] {
+                        edges.insert((a.min(b), a.max(b)));
+                    }
+                }
+                result.lines.extend(edges);
+                continue;
             }
             if ["surface", "wireframe"].contains(&result.mode.as_str()) {
                 let mut occupied = HashMap::new();
@@ -255,7 +372,77 @@ impl Scene3D {
         for v in &mut result.vertices {
             v.normal = unit(v.normal);
         }
+        result.sample_count = result.vertices.len();
+        for (axis, clip) in clip_axes.into_iter().enumerate() {
+            if clip {
+                result.clip_matrix(axis, -0.5, true);
+                result.clip_matrix(axis, 0.5, false);
+            }
+        }
         Ok(result)
+    }
+
+    fn clip_matrix(&mut self, axis: usize, bound: f64, keep_above: bool) {
+        let inside = |v: &Vertex| {
+            if keep_above { v.q[axis] >= bound } else { v.q[axis] <= bound }
+        };
+        let mut intersections = HashMap::new();
+        let mut intersection = |vertices: &mut Vec<Vertex>, a: usize, b: usize| {
+            if vertices[a].q[axis] == bound {
+                return a;
+            }
+            if vertices[b].q[axis] == bound {
+                return b;
+            }
+            let key = (a.min(b), a.max(b));
+            *intersections.entry(key).or_insert_with(|| {
+                let (a, b) = (&vertices[a], &vertices[b]);
+                let t = (bound - a.q[axis]) / (b.q[axis] - a.q[axis]);
+                let mut q = std::array::from_fn(|i| a.q[i] + t * (b.q[i] - a.q[i]));
+                q[axis] = bound;
+                let raw = std::array::from_fn(|i| {
+                    let value = self.limits[i][0] + (q[i] + 0.5) * (self.limits[i][1] - self.limits[i][0]);
+                    if self.log_axes[i] { 10_f64.powf(value) } else { value }
+                });
+                let normal = unit(std::array::from_fn(|i| a.normal[i] + t * (b.normal[i] - a.normal[i])));
+                let id = vertices.len();
+                vertices.push(Vertex { raw, q, series: a.series, index: 0, normal, sample: false });
+                id
+            })
+        };
+        let vertices = &mut self.vertices;
+        for face in std::mem::take(&mut self.triangles) {
+            let mut polygon = [0; 4];
+            let mut count = 0;
+            let mut a = face[2];
+            for b in face {
+                let (a_inside, b_inside) = (inside(&vertices[a]), inside(&vertices[b]));
+                if a_inside != b_inside && vertices[a].q[axis] != bound && vertices[b].q[axis] != bound {
+                    polygon[count] = intersection(vertices, a, b);
+                    count += 1;
+                }
+                if b_inside {
+                    polygon[count] = b;
+                    count += 1;
+                }
+                a = b;
+            }
+            for i in 1..count.saturating_sub(1) {
+                self.triangles.push([polygon[0], polygon[i], polygon[i + 1]]);
+            }
+        }
+        self.lines.retain_mut(|(a, b)| {
+            match (inside(&vertices[*a]), inside(&vertices[*b])) {
+                (true, false) => *b = intersection(vertices, *a, *b),
+                (false, true) => *a = intersection(vertices, *a, *b),
+                (false, false) => return false,
+                (true, true) => {}
+            }
+            a != b
+        });
+        for vertex in vertices {
+            vertex.sample &= inside(vertex);
+        }
     }
     pub(super) fn gpu_vertex_color(&self, v: &Vertex, style: &Style) -> [u8; 4] {
         let light = unit([-0.45, -0.35, 0.82]);
@@ -269,7 +456,15 @@ impl Scene3D {
             1.
         };
         let surface = self.mode == "surface" || self.mode == "wireframe";
-        let color = if surface {
+        let color = if surface && style.solid_surfaces {
+            let mut color = style.colors.get(v.series).copied().unwrap_or([37, 99, 235, 255]);
+            if !style.line_series.contains(&v.series) {
+                for channel in &mut color[..3] {
+                    *channel = (f64::from(*channel) * shade).round() as u8;
+                }
+            }
+            color
+        } else if surface {
             let a = style.palette[i];
             let b = style.palette[(i + 1).min(style.palette.len() - 1)];
             [
@@ -286,23 +481,111 @@ impl Scene3D {
         };
         color
     }
-    fn project(&self, p: V3, camera: &Camera, rect: [f64; 4]) -> [f64; 4] {
-        let mut q = p;
-        if camera.equal_scale {
-            let max_span = self.limits.iter().map(|p| p[1] - p[0]).fold(0., f64::max);
-            for a in 0..3 {
-                q[a] *= (self.limits[a][1] - self.limits[a][0]) / max_span;
+    pub(super) fn project_x_boundary(&self, raw: f64, rect: [f64; 4]) -> Option<[[f64; 4]; 4]> {
+        let x = if self.log_axes[0] { raw.log10() } else { raw };
+        let [min, max] = self.limits[0];
+        if !(min..=max).contains(&x) {
+            return None;
+        }
+        let x = (x - min) / (max - min) - 0.5;
+        let projection = Projection::new(&self.camera, rect, self.limits);
+        Some([[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]]
+            .map(|[y, z]| projection.project([x, y, z])))
+    }
+    pub(super) fn raw_axis_value(&self, axis: usize, value: f64) -> f64 {
+        if self.log_axes[axis] {
+            10_f64.powf(value)
+        } else {
+            value
+        }
+    }
+
+    pub(super) fn axis_tick_labels(
+        &self,
+        axis: usize,
+        coordinates: &[f64],
+        style: &Style,
+    ) -> AxisTickLabels {
+        let values: Vec<_> = coordinates
+            .iter()
+            .map(|&value| self.raw_axis_value(axis, value))
+            .collect();
+        let mut labels: Vec<_> = coordinates
+            .iter()
+            .zip(&values)
+            .map(|(&coordinate, &value)| {
+                self.categories[axis]
+                    .get(coordinate as usize)
+                    .cloned()
+                    .unwrap_or_else(|| axis_tick_label(value))
+            })
+            .collect();
+        let main_format = style.main_tick_labels.as_ref();
+        let mut power = main_format.map_or(0, |format| format.powers[axis].clamp(-300, 300));
+        let format = |value, power| {
+            main_format.map_or_else(
+                || axis_tick_label(value),
+                |format| crate::axes::main_tick_label(value, power, format.digits),
+            )
+        };
+        let format_collides = || {
+            main_format.is_some()
+                && colliding_labels(
+                    &values,
+                    &values
+                        .iter()
+                        .map(|&value| format(value, power))
+                        .collect::<Vec<_>>(),
+                )
+        };
+        if !self.categories[axis].is_empty()
+            || !(colliding_labels(&values, &labels) || format_collides())
+        {
+            return AxisTickLabels {
+                labels,
+                offset: None,
+                refined_power: None,
+            };
+        }
+
+        // Nearby same-sign values can be subtracted without rounding their
+        // difference, keeping a compact and exact origin for the display.
+        let [low, high] = self.limits[axis];
+        let offset =
+            (!self.log_axes[axis] && low.abs().min(high.abs()) >= high - low).then_some(low);
+        let deltas: Vec<_> = values
+            .iter()
+            .map(|value| value - offset.unwrap_or(0.))
+            .collect();
+        labels = deltas.iter().map(|&value| format(value, power)).collect();
+        if colliding_labels(&values, &labels) {
+            let factor = 10_f64.powi(power);
+            labels = deltas
+                .iter()
+                .map(|delta| format!("{:e}", delta / factor))
+                .collect();
+            if colliding_labels(&values, &labels) {
+                power = 0;
+                labels = deltas.iter().map(|delta| format!("{delta:e}")).collect();
             }
         }
-        let p = camera.project(q);
-        let scale = rect[2].min(rect[3]) * 0.57 * camera.zoom;
-        [
-            rect[0] + rect[2] * (0.5 + camera.pan[0]) + p[0] * scale,
-            rect[1] + rect[3] * (0.5 + camera.pan[1]) - p[1] * scale,
-            p[2],
-            p[3],
-        ]
+        AxisTickLabels {
+            labels,
+            offset,
+            refined_power: Some(power),
+        }
     }
+
+    pub(super) fn precise_colorbar_labels(&self) -> Option<Vec<String>> {
+        let [low, high] = self.limits[2];
+        let values: Vec<_> = (0..=4)
+            .map(|i| self.raw_axis_value(2, low + i as f64 / 4. * (high - low)))
+            .collect();
+        let labels: Vec<_> = values.iter().map(|value| format!("{value:.2e}")).collect();
+        colliding_labels(&values, &labels)
+            .then(|| values.iter().map(|value| format!("{value:e}")).collect())
+    }
+
     pub(super) fn prepare(
         &mut self,
         camera: Camera,
@@ -373,7 +656,9 @@ impl Scene3D {
         // original color arithmetic. Grid, line width, size and pixel ratio do
         // not change vertex colors; palette, series RGBA and lighting do.
         if self.vertex_colors.as_ref().is_none_or(|(previous, _)| {
-            previous.palette != style.palette
+            previous.solid_surfaces != style.solid_surfaces
+                || previous.line_series != style.line_series
+                || previous.palette != style.palette
                 || previous.colors != style.colors
                 || previous.smooth != style.smooth
         }) {
@@ -383,18 +668,26 @@ impl Scene3D {
             }
             self.vertex_colors = Some((style.clone(), colors));
         }
-        let mut vertices = Vec::with_capacity(self.vertices.len());
-        for (v, color) in self
-            .vertices
-            .iter()
-            .zip(&self.vertex_colors.as_ref().unwrap().1)
+        let projection = Projection::new(&camera, rect, self.limits);
+        let colors = &self.vertex_colors.as_ref().unwrap().1;
+        let project_vertex = |(v, color): (&Vertex, &[u8; 4])| Projected {
+            p: projection.project(v.q),
+            color: *color,
+        };
+        let vertices = if self.vertices.len() >= PARALLEL_PROJECTION_MIN_VERTICES
+            && self.executor.worker_count() > 1
         {
-            vertices.push(Projected {
-                p: self.project(v.q, &camera, rect),
-                color: *color,
-            });
-        }
-        let project = |p| self.project(p, &camera, rect);
+            self.executor.install(|| {
+                self.vertices
+                    .par_iter()
+                    .zip(colors.par_iter())
+                    .map(project_vertex)
+                    .collect()
+            })
+        } else {
+            self.vertices.iter().zip(colors).map(project_vertex).collect()
+        };
+        let project = |p| projection.project(p);
         let mut axes = Vec::new();
         let mut grid = Vec::new();
         let mut minor_grid = Vec::new();
@@ -412,7 +705,7 @@ impl Scene3D {
                 })
             })
             .collect();
-        let (sy, cy) = camera.yaw.to_radians().sin_cos();
+        let (sy, cy) = projection.yaw;
         let front = [
             if sy >= 0. { 0.5 } else { -0.5 },
             if cy >= 0. { 0.5 } else { -0.5 },
@@ -453,7 +746,7 @@ impl Scene3D {
                 .0
             };
             let minors = plans[a].as_ref().map(|p| p.1.clone()).unwrap_or_default();
-            let ticks: Vec<_> = values
+            let tick_positions: Vec<_> = values
                 .into_iter()
                 .map(|v| (v, false))
                 .chain(
@@ -463,18 +756,27 @@ impl Scene3D {
                         .map(|v| (v, true)),
                 )
                 .filter(|(v, _)| *v >= self.limits[a][0] && *v <= self.limits[a][1])
-                .map(|(v, minor)| {
+                .collect();
+            let coords: Vec<_> = tick_positions.iter().map(|&(value, _)| value).collect();
+            let tick_labels = self.axis_tick_labels(a, &coords, &style);
+            let ticks: Vec<_> = tick_positions
+                .into_iter()
+                .zip(&tick_labels.labels)
+                .map(|((v, minor), text)| {
                     let mut q = start;
                     q[a] = (v - self.limits[a][0]) / (self.limits[a][1] - self.limits[a][0]) - 0.5;
-                    let raw = if self.log_axes[a] { 10_f64.powf(v) } else { v };
-                    let text = self.categories[a]
-                        .get(v as usize)
-                        .cloned()
-                        .unwrap_or_else(|| axis_tick_label(raw));
+                    let raw = self.raw_axis_value(a, v);
                     json!({"point":project(q),"value":raw,"text":text,"minor":minor})
                 })
                 .collect();
-            axes.push(json!({"axis":a,"start":project(start),"end":project(end),"title":self.labels[a],"ticks":ticks}));
+            let mut axis = json!({
+                "axis":a, "start":project(start), "end":project(end),
+                "title":tick_labels.title(&self.labels[a]), "ticks":ticks
+            });
+            if let Some(power) = tick_labels.refined_power {
+                axis["refined_tick_power"] = json!(power);
+            }
+            axes.push(axis);
         }
         if style.grid || style.minor_grid {
             for a in 0..3 {
@@ -546,11 +848,96 @@ impl Scene3D {
             grid,
             minor_grid,
             axes: json!(axes),
+            colorbar_labels: if ["surface", "wireframe"].contains(&self.mode.as_str()) {
+                self.precise_colorbar_labels()
+            } else {
+                None
+            },
             style,
             depth: vec![],
             rgba: vec![],
             key,
         });
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod projection_tests {
+    use super::*;
+    use crate::executor::Executor;
+
+    fn scalar_projection(
+        mut q: V3,
+        camera: &Camera,
+        rect: [f64; 4],
+        limits: [[f64; 2]; 3],
+    ) -> [f64; 4] {
+        if camera.equal_scale {
+            let max_span = limits.iter().map(|p| p[1] - p[0]).fold(0., f64::max);
+            for a in 0..3 {
+                q[a] *= (limits[a][1] - limits[a][0]) / max_span;
+            }
+        }
+        let (sy, cy) = camera.yaw.to_radians().sin_cos();
+        let (sp, cp) = camera.pitch.to_radians().sin_cos();
+        let x = cy * q[0] - sy * q[1];
+        let d = sy * q[0] + cy * q[1];
+        let y = cp * q[2] - sp * d;
+        let depth = cp * d + sp * q[2];
+        let (w, factor) = if camera.projection == "perspective" {
+            (camera.distance - depth, 1. / (camera.fov.to_radians() / 2.).tan())
+        } else {
+            (1., 1.)
+        };
+        let scale = rect[2].min(rect[3]) * 0.57 * camera.zoom;
+        [
+            rect[0] + rect[2] * (0.5 + camera.pan[0]) + (x * factor / w) * scale,
+            rect[1] + rect[3] * (0.5 + camera.pan[1]) - (y * factor / w) * scale,
+            depth,
+            1. / w,
+        ]
+    }
+
+    #[test]
+    fn full_frame_projection_matches_scalar_for_all_workers() {
+        let points: Vec<_> = (0..PARALLEL_PROJECTION_MIN_VERTICES + 1)
+            .map(|i| [1e9 + i as f64 / 1024., (i % 191) as f64, (i % 87) as f64 / 64.])
+            .collect();
+        let input = json!({"mode":"points","series":[{"points":points}]}).to_string();
+        for workers in [1, 2, 4, 8] {
+            let mut scene = Scene3D::with_executor(&input, Executor::new(workers).unwrap()).unwrap();
+            for camera in [
+                Camera::default(),
+                Camera {
+                    yaw: 124.3,
+                    pitch: -35.2,
+                    pan: [0.125, -0.25],
+                    zoom: 2.75,
+                    projection: "perspective".into(),
+                    equal_scale: true,
+                    ..Camera::default()
+                },
+            ] {
+                let style = Style {
+                    mode: "points".into(),
+                    viewport: Some([53.125, 22.5, 487.25, 359.375]),
+                    ..Style::default()
+                };
+                let key = serde_json::to_string(&camera).unwrap();
+                scene.prepare(camera.clone(), 640, 480, style, key).unwrap();
+                let frame = scene.frame.as_ref().unwrap();
+                assert_eq!(frame.vertices.len(), points.len());
+                for (vertex, projected) in scene.vertices.iter().zip(&frame.vertices) {
+                    assert_eq!(
+                        projected.p.map(f64::to_bits),
+                        scalar_projection(vertex.q, &camera, frame.rect, scene.limits)
+                            .map(f64::to_bits),
+                        "worker count {workers}, source row {}",
+                        vertex.index
+                    );
+                }
+            }
+        }
     }
 }

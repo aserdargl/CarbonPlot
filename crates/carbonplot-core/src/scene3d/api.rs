@@ -121,6 +121,7 @@ impl Scene3D {
             .vertices
             .iter()
             .zip(&f.vertices)
+            .filter(|(v, _)| v.sample)
             .take(if vector { usize::MAX } else { 4096 })
             .map(|(v, p)| json!({"point":p.p,"xyz":v.raw,"series":v.series,"source_index":v.index}))
             .collect();
@@ -129,7 +130,24 @@ impl Scene3D {
         } else {
             vec![]
         };
-        Ok(json!({"rect":f.rect,"axes":f.axes,"grid":f.grid,"samples":samples,"triangles":triangles,"lines":lines,"limits":self.limits,"log_axes":self.log_axes,"point_count":self.vertices.len(),"triangle_count":self.triangles.len(),"generation":self.generation,"series_names":self.names,"mode":self.mode}).to_string())
+        let mut packet = json!({"rect":f.rect,"axes":f.axes,"grid":f.grid,"samples":samples,"triangles":triangles,"lines":lines,"limits":self.limits,"log_axes":self.log_axes,"point_count":self.sample_count,"triangle_count":self.triangles.len(),"generation":self.generation,"series_names":self.names,"mode":self.mode});
+        if let Some(labels) = &f.colorbar_labels {
+            packet["colorbar_labels"] = json!(labels);
+        }
+        if !f.style.annotation_samples.is_empty() {
+            let requested: std::collections::HashSet<_> =
+                f.style.annotation_samples.iter().copied().collect();
+            let projected: Vec<_> = self.vertices.iter().zip(&f.vertices)
+                .filter(|(v, _)| v.sample && requested.contains(&[v.series, v.index]))
+                .map(|(v, p)| json!({"series": v.series, "source_index": v.index, "xyz": v.raw, "point": p.p}))
+                .collect();
+            packet["annotation_samples"] = json!(projected);
+        }
+        if !f.style.annotation_x_boundaries.is_empty() {
+            packet["annotation_x_boundaries"] = json!(f.style.annotation_x_boundaries.iter()
+                .map(|&x| self.project_x_boundary(x, f.rect)).collect::<Vec<_>>());
+        }
+        Ok(packet.to_string())
     }
     pub fn raster_frame(&mut self) -> Result<Vec<u8>, String> {
         let f = self
@@ -141,7 +159,7 @@ impl Scene3D {
             let triangles = &self.triangles;
             let lines = &self.lines;
             {
-                let phases = if f.style.mode != "surface" && f.style.mode != "points" {
+                let phases = if (f.style.mode != "surface" && f.style.mode != "points") || !f.style.line_series.is_empty() {
                     line_phases(lines, source, &f.vertices)
                 } else {
                     Vec::new()
@@ -214,6 +232,9 @@ impl Scene3D {
         let mut dist = radius * radius;
         let mut best_depth = f64::NEG_INFINITY;
         for (i, p) in f.vertices.iter().enumerate() {
+            if !self.vertices[i].sample {
+                continue;
+            }
             let d = (p.p[0] - x).powi(2) + (p.p[1] - y).powi(2);
             let visible = if !f.depth.is_empty() {
                 let px = p.p[0].round() as i32;
@@ -255,11 +276,35 @@ impl Scene3D {
                     xyz[a]
                 }
             });
-            return Ok(json!({"kind":"surface","xyz":xyz,"series":self.vertices[t[0]].series,"source_indices":t.map(|i|self.vertices[i].index),"point":[x,y,closest,1.],"interpolated":true}).to_string());
+            let source_indices = t.map(|i| self.vertices[i].sample.then_some(self.vertices[i].index));
+            return Ok(json!({"kind":"surface","xyz":xyz,"series":self.vertices[t[0]].series,"source_indices":source_indices,"point":[x,y,closest,1.],"interpolated":true}).to_string());
         }
         Ok("null".into())
     }
+    /// Stable source connectivity for external depth-tested mesh renderers.
+    pub fn mesh_indices(&self) -> (Vec<u8>, Vec<u8>, Vec<u8>) {
+        let pack = |values: Vec<usize>| values.into_iter()
+            .flat_map(|v| (v as u64).to_le_bytes()).collect();
+        (pack(self.triangles.iter().flatten().copied().collect()),
+         pack(self.lines.iter().flat_map(|&(a,b)| [a,b]).collect()),
+         pack(self.vertices.iter().map(|vertex| vertex.series).collect()))
+    }
+
+    /// The CPU and GPU presenters consume the identical camera projection and colors.
+    pub fn projected_vertices(&self) -> Result<(Vec<u8>,Vec<u8>), String> {
+        let frame = self.frame.as_ref().ok_or("Prepare a 3D frame first")?;
+        let mut positions = Vec::with_capacity(frame.vertices.len() * 32);
+        let mut colors = Vec::with_capacity(frame.vertices.len() * 4);
+        for vertex in &frame.vertices {
+            for coordinate in vertex.p {
+                positions.extend_from_slice(&coordinate.to_le_bytes());
+            }
+            colors.extend_from_slice(&vertex.color);
+        }
+        Ok((positions,colors))
+    }
+
     pub fn statistics_json(&self) -> String {
-        json!({"points":self.vertices.len(),"triangles":self.triangles.len(),"segments":self.lines.len(),"frame_generation":self.generation,"limits":self.limits}).to_string()
+        json!({"points":self.sample_count,"triangles":self.triangles.len(),"segments":self.lines.len(),"frame_generation":self.generation,"limits":self.limits}).to_string()
     }
 }

@@ -12,6 +12,15 @@ impl CarbonPlotScene3D {
             .map(|core| Self { core })
             .map_err(value_error)
     }
+    #[staticmethod]
+    fn contour_grid(
+        py: Python<'_>, x: Vec<f64>, y: Vec<f64>, z: Vec<f64>,
+        values: numpy::PyReadonlyArray1<'_, f64>, level: f64,
+    ) -> PyResult<(Vec<[f64; 3]>, Vec<[usize; 3]>)> {
+        let values = values.as_slice()?;
+        py.detach(|| carbonplot_core::isosurface::contour([&x,&y,&z],values,level))
+            .map_err(value_error)
+    }
     fn camera_json(&self) -> String {
         self.core.camera_json()
     }
@@ -66,6 +75,14 @@ impl CarbonPlotScene3D {
     }
     fn pick_json(&self, x: f64, y: f64, radius: f64) -> PyResult<String> {
         self.core.pick_json(x, y, radius).map_err(value_error)
+    }
+    fn mesh_indices<'py>(&self, py: Python<'py>) -> (Bound<'py, PyBytes>,Bound<'py, PyBytes>,Bound<'py, PyBytes>) {
+        let (triangles, lines, series) = py.detach(|| self.core.mesh_indices());
+        (PyBytes::new(py,&triangles),PyBytes::new(py,&lines),PyBytes::new(py,&series))
+    }
+    fn projected_vertices<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyBytes>,Bound<'py, PyBytes>)> {
+        let (points,colors) = py.detach(|| self.core.projected_vertices()).map_err(value_error)?;
+        Ok((PyBytes::new(py,&points),PyBytes::new(py,&colors)))
     }
     fn statistics_json(&self) -> String {
         self.core.statistics_json()

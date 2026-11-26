@@ -73,6 +73,34 @@ fn student_t_95(df: usize) -> f64 {
         + (3.0 * z7 + 19.0 * z5 + 17.0 * z3 - 15.0 * z) / (384.0 * v * v * v)
 }
 
+#[cfg(test)]
+#[test]
+fn paired_replicates_compute_horizontal_uncertainty_using_condition_identity() {
+    let units = test_units::ScienceTestUnits;
+    let mut request = json!({
+        "x_is_numeric": true,
+        "series": [
+            {"name":"Specimen-1", "points":[{"col_index":0,"x":1.,"y":8.},{"col_index":1,"x":10.,"y":9.}]},
+            {"name":"Specimen-2", "points":[{"col_index":0,"x":3.,"y":8.},{"col_index":1,"x":10.,"y":12.}]},
+            {"name":"Specimen-3", "enabled":false, "points":[{"col_index":0,"x":100.,"y":100.}]}
+        ]
+    });
+    for (mode, expected) in [("sd_xy", 2_f64.sqrt()), ("se_xy", 1.), ("ci95_xy", student_t_95(1))] {
+        request["replicate_mode"] = json!(mode);
+        let plan = compute_science_plan(&request, &units).unwrap();
+        let points = &plan["effective_series"][0]["points"];
+        let point = &points[0];
+        assert_eq!(point["n"], 2);
+        assert_eq!(point["x"], 2.);
+        assert_eq!(point["err"], 0.);
+        assert!((point["x_err_high"].as_f64().unwrap() - (2. + expected)).abs() < 1e-12);
+        assert!(points[1]["x_err_high"].is_null());
+    }
+    request["x_is_numeric"] = json!(false);
+    let plan = compute_science_plan(&request, &units).unwrap();
+    assert!(plan["effective_series"][0]["points"][0]["x_err_high"].is_null());
+}
+
 fn format_num(val: f64) -> String {
     if !val.is_finite() {
         return "—".into();
@@ -124,6 +152,10 @@ pub fn compute_science_plan(
     let tr = !lang.eq_ignore_ascii_case("EN");
 
     let replicate_mode = request["replicate_mode"].as_str().unwrap_or("none");
+    let statistic = replicate_mode.strip_suffix("_xy").unwrap_or(replicate_mode);
+    let paired_xy = statistic != replicate_mode
+        && x_is_numeric
+        && matches!(chart_type, "line" | "line_markers" | "smooth_markers" | "scatter");
     let fit_mode = request["fit_mode"].as_str().unwrap_or("none");
 
     if chart_type == "contour" {
@@ -158,11 +190,11 @@ pub fn compute_science_plan(
         .unwrap_or_default();
 
     let (series_for_fit, effective_json, _eff_y2, replicate_summary) = if matches!(
-        replicate_mode,
+        statistic,
         "sd" | "se" | "ci95"
     ) {
         let (eff_raw, eff_json, eff_y2, summary) =
-            aggregate_replicates(&raw_series, replicate_mode, x_is_numeric, &y2_names, tr);
+            aggregate_replicates(&raw_series, replicate_mode, x_is_numeric, paired_xy, &y2_names, tr);
         (eff_raw, eff_json, eff_y2, summary)
     } else {
         (

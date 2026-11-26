@@ -81,6 +81,36 @@ fn axis_tick_label(raw: f64) -> String {
             .to_string()
     }
 }
+fn colliding_labels(values: &[f64], labels: &[String]) -> bool {
+    let mut displayed = HashMap::with_capacity(labels.len());
+    values.iter().zip(labels).any(|(&value, label)| {
+        displayed
+            .insert(label, value)
+            .is_some_and(|previous| previous != value)
+    })
+}
+
+#[derive(Clone, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+struct MainTickLabels {
+    powers: [i32; 3],
+    digits: usize,
+}
+
+struct AxisTickLabels {
+    labels: Vec<String>,
+    offset: Option<f64>,
+    refined_power: Option<i32>,
+}
+
+impl AxisTickLabels {
+    fn title(&self, title: &str) -> String {
+        self.offset.map_or_else(
+            || title.to_owned(),
+            |origin| format!("{title} ({origin:+e})"),
+        )
+    }
+}
 fn sub(a: V3, b: V3) -> V3 {
     std::array::from_fn(|i| a[i] - b[i])
 }
@@ -116,6 +146,8 @@ pub struct Camera {
     pub fov: f64,
     pub distance: f64,
     pub equal_scale: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub view_up: Option<V3>,
 }
 impl Default for Camera {
     fn default() -> Self {
@@ -128,6 +160,7 @@ impl Default for Camera {
             fov: 35.,
             distance: 3.,
             equal_scale: false,
+            view_up: None,
         }
     }
 }
@@ -144,6 +177,7 @@ impl Camera {
         ]
         .iter()
         .all(|v| v.is_finite())
+            || self.view_up.is_some_and(|up| !up.iter().all(|v| v.is_finite()) || dot(up,up) < 1e-20)
             || self.pitch.abs() > 90.
             || !(0.05..=40.).contains(&self.zoom)
             || self.pan.iter().any(|v| v.abs() > 20.)
@@ -155,25 +189,6 @@ impl Camera {
         }
         Ok(())
     }
-    fn project(&self, q: V3) -> [f64; 4] {
-        let (sy, cy) = self.yaw.to_radians().sin_cos();
-        let (sp, cp) = self.pitch.to_radians().sin_cos();
-        let x = cy * q[0] - sy * q[1];
-        let d = sy * q[0] + cy * q[1];
-        let y = cp * q[2] - sp * d;
-        let depth = cp * d + sp * q[2];
-        let w = if self.projection == "perspective" {
-            self.distance - depth
-        } else {
-            1.
-        };
-        let factor = if self.projection == "perspective" {
-            1. / (self.fov.to_radians() / 2.).tan()
-        } else {
-            1.
-        };
-        [x * factor / w, y * factor / w, depth, 1. / w]
-    }
 }
 
 #[derive(Deserialize)]
@@ -183,6 +198,10 @@ struct Series {
     #[serde(default)]
     name: String,
     points: Vec<Option<V3>>,
+    #[serde(default)]
+    triangles: Option<Vec<[usize; 3]>>,
+    #[serde(default)]
+    segments: Option<Vec<[usize; 2]>>,
 }
 #[derive(Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -195,6 +214,7 @@ struct Input {
     mode: String,
     log_axes: [bool; 3],
     limits: Option<[[f64; 2]; 3]>,
+    matrix_axis_limits: [Option<[f64; 2]>; 2],
     camera: Option<Camera>,
 }
 impl Default for Input {
@@ -208,6 +228,7 @@ impl Default for Input {
             mode: "surface".into(),
             log_axes: [false; 3],
             limits: None,
+            matrix_axis_limits: [None, None],
             camera: None,
         }
     }
@@ -219,6 +240,7 @@ struct Vertex {
     series: usize,
     index: usize,
     normal: V3,
+    sample: bool,
 }
 #[derive(Clone, Deserialize, PartialEq)]
 #[serde(default, deny_unknown_fields)]
@@ -226,6 +248,8 @@ struct Style {
     mode: String,
     palette: Vec<[u8; 3]>,
     colors: Vec<[u8; 4]>,
+    solid_surfaces: bool,
+    line_series: Vec<usize>,
     widths: Vec<f64>,
     sizes: Vec<f64>,
     shapes: Vec<String>,
@@ -243,6 +267,9 @@ struct Style {
     viewport: Option<[f64; 4]>,
     grid_config: Option<Value>,
     minor_labels: bool,
+    main_tick_labels: Option<MainTickLabels>,
+    annotation_samples: Vec<[usize; 2]>,
+    annotation_x_boundaries: Vec<f64>,
 }
 impl Default for Style {
     fn default() -> Self {
@@ -259,6 +286,8 @@ impl Default for Style {
                 [165, 0, 38],
             ],
             colors: vec![[37, 99, 235, 255]],
+            solid_surfaces: false,
+            line_series: vec![],
             widths: vec![1.5],
             sizes: vec![7.],
             shapes: vec!["circle".into()],
@@ -276,6 +305,9 @@ impl Default for Style {
             viewport: None,
             grid_config: None,
             minor_labels: false,
+            main_tick_labels: None,
+            annotation_samples: Vec::new(),
+            annotation_x_boundaries: Vec::new(),
         }
     }
 }
@@ -292,6 +324,7 @@ struct Frame {
     grid: Vec<([f64; 4], [f64; 4])>,
     minor_grid: Vec<([f64; 4], [f64; 4])>,
     axes: Value,
+    colorbar_labels: Option<Vec<String>>,
     style: Style,
     depth: Vec<f32>,
     rgba: Vec<u8>,
@@ -315,6 +348,7 @@ pub struct Scene3D {
     frame: Option<Frame>,
     vertex_colors: Option<(Style, Vec<[u8; 4]>)>,
     generation: u64,
+    sample_count: usize,
 }
 
 mod api;
@@ -327,7 +361,73 @@ pub mod gpu3d;
 // Source file SHA-256: 1c2afd39ec45302f2afd3b32a011c7d57a809fe441df4235bf7f8291b0c7bb96
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn matrix_box_clips_faces_and_lines_and_keeps_original_sample_indices() {
+        let request = json!({
+            "matrix":[[1,2,4],[2,4,9],[5,7,11]],
+            "x_labels":["1","3","9"], "y_labels":["2","4","8"],
+            "matrix_axis_limits":[[2.,7.],[3.,5.]]
+        });
+        let mut scene = super::Scene3D::new(&request.to_string()).unwrap();
+        assert_eq!(scene.sample_count, 9);
+        assert!(!scene.triangles.is_empty());
+        assert!(!scene.lines.is_empty());
+        for index in scene.triangles.iter().flatten().copied()
+            .chain(scene.lines.iter().flat_map(|&(a, b)| [a, b]))
+        {
+            let [x, y, _] = scene.vertices[index].raw;
+            assert!((2.0..=7.0).contains(&x) && (3.0..=5.0).contains(&y));
+        }
+        let packet: Value = serde_json::from_str(&scene.frame_json(
+            &scene.camera_json(), 500, 400, r#"{"mode":"surface"}"#, true,
+        ).unwrap()).unwrap();
+        assert_eq!(packet["samples"].as_array().unwrap().len(), 1);
+        assert_eq!(packet["samples"][0]["source_index"], 4);
+        assert_eq!(packet["point_count"], 9);
+        assert!(!scene.raster_frame().unwrap().is_empty());
+    }
+
+    #[test]
+    fn projects_requested_source_indices_beyond_the_screen_packet() {
+        let points: Vec<_> = (0..5000).map(|i| [i as f64, (i % 17) as f64, 0.]).collect();
+        let request = json!({"series": [{"name": "Series", "points": points}], "mode": "points"});
+        let mut scene = super::Scene3D::new(&request.to_string()).unwrap();
+        let packet: Value = serde_json::from_str(
+            &scene
+                .frame_json(
+                    &scene.camera_json(),
+                    500,
+                    400,
+                    r#"{"mode":"points","annotation_samples":[[0,4500],[0,9999]]}"#,
+                    false,
+                )
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(packet["samples"].as_array().unwrap().len(), 4096);
+        let annotations = packet["annotation_samples"].as_array().unwrap();
+        assert_eq!(annotations.len(), 1);
+        assert_eq!(annotations[0]["source_index"], 4500);
+        assert_eq!(annotations[0]["xyz"], json!([4500., 12., 0.]));
+    }
+
     use super::*;
+    #[test]
+    fn projects_x_boundaries_at_their_physical_log_axis_position() {
+        let mut scene = Scene3D::new(
+            r#"{"series":[{"points":[[1,0,0],[10,0,0],[100,5,4]]}],"mode":"points","log_axes":[true,false,false]}"#,
+        ).unwrap();
+        let style = r#"{"mode":"points","annotation_x_boundaries":[10,0,101]}"#;
+        for camera in [scene.camera_json(), scene.navigate_json("orbit", 80., 30.).unwrap()] {
+            let packet: Value = serde_json::from_str(
+                &scene.frame_json(&camera, 500, 400, style, false).unwrap()
+            ).unwrap();
+            assert_eq!(packet["annotation_x_boundaries"][0][0], packet["samples"][1]["point"]);
+            assert!(packet["annotation_x_boundaries"][1].is_null());
+            assert!(packet["annotation_x_boundaries"][2].is_null());
+        }
+    }
+
     #[test]
     fn holes_are_not_invented_measurements() {
         let s = Scene3D::from_json(r#"{"matrix":[[1,2,3],[4,null,6],[7,8,9]]}"#).unwrap();

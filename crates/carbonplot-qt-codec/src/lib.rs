@@ -1,6 +1,8 @@
 #![forbid(unsafe_code)]
 #![allow(clippy::type_complexity, clippy::manual_is_multiple_of)]
-use carbonplot_core::paint::{clipped_points, mapped, path_elements};
+use carbonplot_core::paint::{
+    clipped_points, mapped, path_elements, PathTileIndex, MIN_TILE_POINTS,
+};
 use serde_json::Value;
 // Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_paint.rs:82-183
 // Source file SHA-256: 5ea3bb9cf0628819f64cd332a55a64646b4b41c6a742295b0acd5d9012461b2d
@@ -160,8 +162,7 @@ pub fn tiles(
     dpr: f64,
     margin: f64,
 ) -> Option<Vec<(f64, f64, Vec<u8>)>> {
-    if points.len() < 10_000 || !dpr.is_finite() || dpr <= 0. || !margin.is_finite() || margin < 0.
-    {
+    if !tileable(points.len(), dpr, margin) {
         return None;
     }
     let finite: Vec<(usize, f64)> = points
@@ -172,24 +173,81 @@ pub fn tiles(
     if finite.is_empty() || finite.windows(2).any(|p| p[0].1 > p[1].1) {
         return None;
     }
+    encode_tiles(d, r, dpr, margin, |left, right| {
+        let begin = finite.partition_point(|p| p.1 < left).saturating_sub(1);
+        let end = (finite.partition_point(|p| p.1 <= right) + 1).min(finite.len());
+        (begin < end).then(|| &points[finite[begin].0..=finite[end - 1].0])
+    })
+}
+
+pub fn indexed_tiles(
+    points: &[Option<[f64; 2]>],
+    index: Option<&PathTileIndex>,
+    d: [f64; 4],
+    r: [f64; 4],
+    dpr: f64,
+    margin: f64,
+) -> Option<Vec<(f64, f64, Vec<u8>)>> {
+    if !tileable(points.len(), dpr, margin) {
+        return None;
+    }
+    let Some(index) = index else {
+        return tiles(points, d, r, dpr, margin);
+    };
+    let mapped_x = |ordinal| {
+        let [x, y] = points[index.source_row(ordinal)].unwrap();
+        mapped(x, y, d, r)[0]
+    };
+    let len = index.source_count();
+    // For a positive X projection, finite projected endpoints bound all other
+    // values. Compare with the original forward projection at search probes
+    // to keep exactly the same tile boundaries at rounded screen coordinates.
+    if r[2] < 0. || !mapped_x(0).is_finite() || !mapped_x(len - 1).is_finite() {
+        return tiles(points, d, r, dpr, margin);
+    }
+    encode_tiles(d, r, dpr, margin, |left, right| {
+        let begin = partition_point(len, |ordinal| mapped_x(ordinal) < left).saturating_sub(1);
+        let end = (partition_point(len, |ordinal| mapped_x(ordinal) <= right) + 1).min(len);
+        (begin < end).then(|| &points[index.source_row(begin)..=index.source_row(end - 1)])
+    })
+}
+
+fn tileable(len: usize, dpr: f64, margin: f64) -> bool {
+    len >= MIN_TILE_POINTS && dpr.is_finite() && dpr > 0. && margin.is_finite() && margin >= 0.
+}
+
+fn partition_point(len: usize, mut before: impl FnMut(usize) -> bool) -> usize {
+    let (mut start, mut end) = (0, len);
+    while start < end {
+        let mid = start + (end - start) / 2;
+        if before(mid) {
+            start = mid + 1;
+        } else {
+            end = mid;
+        }
+    }
+    start
+}
+
+fn encode_tiles<'a>(
+    d: [f64; 4],
+    r: [f64; 4],
+    dpr: f64,
+    margin: f64,
+    slice: impl Fn(f64, f64) -> Option<&'a [Option<[f64; 2]>]>,
+) -> Option<Vec<(f64, f64, Vec<u8>)>> {
     let first = (((r[0] - margin) * dpr / 64.).floor() * 64.) as i64;
     let last = ((r[0] + r[2] + margin) * dpr).ceil() as i64;
-    if last - first > 32_768 {
+    if last.checked_sub(first)? > 32_768 {
         return None;
     }
     let mut result = Vec::new();
     for pixel in (first..last).step_by(64) {
         let left = pixel as f64 / dpr;
-        let right = (pixel + 64) as f64 / dpr;
-        let begin = finite
-            .partition_point(|p| p.1 < left - margin)
-            .saturating_sub(1);
-        let end = (finite.partition_point(|p| p.1 <= right + margin) + 1).min(finite.len());
-        if begin >= end {
-            continue;
+        let right = pixel.checked_add(64)? as f64 / dpr;
+        if let Some(points) = slice(left - margin, right + margin) {
+            result.push((left, right, typed_path(points, d, r)));
         }
-        let slice = &points[finite[begin].0..=finite[end - 1].0];
-        result.push((left, right, typed_path(slice, d, r)));
     }
     Some(result)
 }

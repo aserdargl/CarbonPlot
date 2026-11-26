@@ -297,6 +297,9 @@ fn analyze_manual_series(mut req: AnalyzeRequest) -> AnalyzeResponse {
                     result.x_categories.push(point.x_label.clone());
                     result.x_positions.len() - 1
                 });
+                if index != point.col_index && result.x_is_numeric {
+                    point.replicate_index = Some(point.col_index);
+                }
                 point.col_index = index;
                 if !result.x_is_numeric {
                     point.x = index as f64;
@@ -424,6 +427,8 @@ struct PlotPoint {
     raw_y: f64,
     x_label: String,
     col_index: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    replicate_index: Option<usize>,
     share_pct: f64,
 }
 
@@ -1440,6 +1445,7 @@ fn analyze_matrix(req: AnalyzeRequest) -> AnalyzeResponse {
                     raw_y: rv,
                     x_label: x_categories[c_idx].clone(),
                     col_index: c_idx,
+                    replicate_index: None,
                     share_pct,
                 });
             }

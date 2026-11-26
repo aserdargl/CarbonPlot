@@ -162,6 +162,7 @@ fn pchip_eval(xs: &[f64], ys: &[f64], sample_count: usize) -> Vec<[f64; 2]> {
 #[derive(Clone, Debug)]
 pub(super) struct RawPoint {
     pub(super) col_index: usize,
+    pub(super) replicate_index: usize,
     pub(super) x_label: String,
     pub(super) x: f64,
     pub(super) y: f64,
@@ -203,6 +204,7 @@ pub(super) fn parse_raw_series(request: &Value) -> Vec<RawSeries> {
                 let x_label = pt["x_label"].as_str().unwrap_or("").to_string();
                 points.push(RawPoint {
                     col_index,
+                    replicate_index: pt["replicate_index"].as_u64().unwrap_or(col_index as u64) as usize,
                     x_label,
                     x,
                     y,
@@ -220,10 +222,30 @@ pub(super) fn parse_raw_series(request: &Value) -> Vec<RawSeries> {
     out
 }
 
+fn uncertainty(values: impl Iterator<Item = f64>, mean: f64, n: usize) -> (f64, f64, f64) {
+    if n < 2 {
+        return (0., 0., 0.);
+    }
+    let squares = values.map(|value| (value - mean) * (value - mean));
+    let sd = (compensated(squares) / (n - 1) as f64).max(0.).sqrt();
+    let se = sd / (n as f64).sqrt();
+    (sd, se, student_t_95(n - 1) * se)
+}
+
+fn selected_error(mode: &str, (sd, se, ci95): (f64, f64, f64)) -> f64 {
+    match mode {
+        "sd" => sd,
+        "se" => se,
+        "ci95" => ci95,
+        _ => 0.,
+    }
+}
+
 pub(super) fn aggregate_replicates(
     raw_series: &[RawSeries],
     replicate_mode: &str,
     x_is_numeric: bool,
+    paired_xy: bool,
     y2_names: &HashSet<String>,
     tr: bool,
 ) -> (Vec<RawSeries>, Vec<Value>, Vec<String>, Value) {
@@ -266,6 +288,7 @@ pub(super) fn aggregate_replicates(
     let mut effective_raw = Vec::with_capacity(group_order.len());
     let mut effective_json = Vec::with_capacity(group_order.len());
     let mut effective_y2 = Vec::new();
+    let statistic = replicate_mode.strip_suffix("_xy").unwrap_or(replicate_mode);
 
     for key in &group_order {
         let member_indices = &group_members[key];
@@ -310,12 +333,14 @@ pub(super) fn aggregate_replicates(
         let mut buckets: HashMap<u64, Vec<&RawPoint>> = HashMap::new();
         for &s_idx in source_indices {
             for pt in &raw_series[s_idx].points {
-                let bkey = if x_is_numeric {
+                let bkey = if x_is_numeric && !paired_xy {
                     if pt.x == 0.0 {
                         0u64
                     } else {
                         pt.x.to_bits()
                     }
+                } else if paired_xy {
+                    pt.replicate_index as u64
                 } else {
                     pt.col_index as u64
                 };
@@ -328,7 +353,7 @@ pub(super) fn aggregate_replicates(
                     .push(pt);
             }
         }
-        if x_is_numeric {
+        if x_is_numeric && !paired_xy {
             bucket_keys.sort_by(|a, b| {
                 let xa = buckets[a][0].x;
                 let xb = buckets[b][0].x;
@@ -361,22 +386,14 @@ pub(super) fn aggregate_replicates(
             let mean_raw_y = sum_slice(&raw_ys) / (n as f64);
             let mean_share = sum_slice(&shares) / (n as f64);
 
-            let (sd, se, ci95) = if n >= 2 {
-                let sq_diffs: Vec<f64> = ys.iter().map(|&v| (v - mean_y) * (v - mean_y)).collect();
-                let var = (sum_slice(&sq_diffs) / ((n - 1) as f64)).max(0.0);
-                let sd_v = var.sqrt();
-                let se_v = sd_v / (n as f64).sqrt();
-                let ci_v = student_t_95(n - 1) * se_v;
-                (sd_v, se_v, ci_v)
+            let (sd, se, ci95) = uncertainty(ys.iter().copied(), mean_y, n);
+            let err = selected_error(statistic, (sd, se, ci95));
+            let (mean_x, x_err) = if paired_xy {
+                let offsets = || samples.iter().map(|point| point.x - first.x);
+                let mean_offset = compensated(offsets()) / n as f64;
+                (first.x + mean_offset, selected_error(statistic, uncertainty(offsets(), mean_offset, n)))
             } else {
-                (0.0, 0.0, 0.0)
-            };
-
-            let err = match replicate_mode {
-                "sd" => sd,
-                "se" => se,
-                "ci95" => ci95,
-                _ => 0.0,
+                (first.x, 0.)
             };
             let err_low = mean_y - err;
             let err_high = mean_y + err;
@@ -384,7 +401,7 @@ pub(super) fn aggregate_replicates(
             max_y = max_y.max(err_high);
 
             let xv = if x_is_numeric {
-                first.x
+                mean_x
             } else {
                 first.col_index as f64
             };
@@ -395,16 +412,17 @@ pub(super) fn aggregate_replicates(
 
             pts_raw.push(RawPoint {
                 col_index: first.col_index,
+                replicate_index: first.replicate_index,
                 x_label: first.x_label.clone(),
-                x: first.x,
+                x: mean_x,
                 y: mean_y,
                 raw_y: mean_raw_y,
                 share_pct: mean_share,
             });
-            pts_json.push(json!({
+            let mut point = json!({
                 "col_index": first.col_index,
                 "x_label": first.x_label,
-                "x": first.x,
+                "x": mean_x,
                 "y": mean_y,
                 "raw_y": mean_raw_y,
                 "share_pct": mean_share,
@@ -415,7 +433,12 @@ pub(super) fn aggregate_replicates(
                 "err": err,
                 "err_low": err_low,
                 "err_high": err_high,
-            }));
+            });
+            if paired_xy && x_err > 0. && x_err.is_finite() {
+                point["x_err_low"] = json!(mean_x - x_err);
+                point["x_err_high"] = json!(mean_x + x_err);
+            }
+            pts_json.push(point);
         }
 
         let smooth_points = if pchip_xs.len() >= 3 {
@@ -477,7 +500,13 @@ pub(super) fn aggregate_replicates(
         }));
     }
 
-    let note = if grouped_series_count == 0 && !raw_series.is_empty() {
+    let note = if statistic != replicate_mode && !paired_xy {
+        if tr {
+            "Yatay hata için sayısal X eksenli çizgi veya dağılım grafiği gerekir."
+        } else {
+            "Horizontal error requires a line or scatter plot with a numeric X axis."
+        }.to_string()
+    } else if grouped_series_count == 0 && !raw_series.is_empty() {
         if tr {
             "Tekrarlı seri grubu algılanmadı (ör. P20-1, P20-2 veya aynı adlı satırlar)."
                 .to_string()

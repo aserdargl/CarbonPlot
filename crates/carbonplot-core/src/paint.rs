@@ -126,6 +126,50 @@ pub fn mapped(x: f64, y: f64, d: [f64; 4], r: [f64; 4]) -> [f64; 2] {
         (r[1] + r[3]) - ((y - d[2]) / (d[3] - d[2]).max(1e-12)) * r[3],
     ]
 }
+
+pub const MIN_TILE_POINTS: usize = 10_000;
+
+/// Source rows in X order, for lines already sorted by the caller. A line
+/// without gaps needs only its length. The geometry remains in the owning path.
+pub struct PathTileIndex {
+    source_rows: Option<Vec<usize>>,
+    len: usize,
+}
+
+impl PathTileIndex {
+    pub fn new(points: &[Option<[f64; 2]>]) -> Option<Self> {
+        if points.len() < MIN_TILE_POINTS {
+            return None;
+        }
+        let mut source_rows: Option<Vec<usize>> = None;
+        let mut previous = f64::NEG_INFINITY;
+        for (row, point) in points.iter().enumerate() {
+            if let Some([x, _]) = *point {
+                if !x.is_finite() || x < previous {
+                    return None;
+                }
+                previous = x;
+                if let Some(rows) = &mut source_rows {
+                    rows.push(row);
+                }
+            } else if source_rows.is_none() {
+                source_rows = Some((0..row).collect());
+            }
+        }
+        let len = source_rows.as_ref().map_or(points.len(), Vec::len);
+        (len > 0).then_some(Self { source_rows, len })
+    }
+
+    pub fn source_count(&self) -> usize {
+        self.len
+    }
+
+    pub fn source_row(&self, ordinal: usize) -> usize {
+        self.source_rows
+            .as_ref()
+            .map_or(ordinal, |rows| rows[ordinal])
+    }
+}
 // Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_paint.rs:205-252
 // Source file SHA-256: 5ea3bb9cf0628819f64cd332a55a64646b4b41c6a742295b0acd5d9012461b2d
 /// Omit only segments whose X extent misses the padded viewport.

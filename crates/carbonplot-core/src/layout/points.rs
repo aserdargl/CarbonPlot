@@ -7,6 +7,13 @@ pub struct OwnedPoints {
     identities: Vec<Value>,
 }
 impl OwnedPoints {
+    pub fn from_ordered_line(entry: &Value, line: &[[f64; 2]]) -> Self {
+        Self {
+            points: line.iter().copied().enumerate().collect(),
+            identities: entry["indices"].as_array().cloned().unwrap_or_default(),
+        }
+    }
+
     pub fn from_entry(entry: &Value) -> Self {
         let points = entry["x"]
             .as_array()

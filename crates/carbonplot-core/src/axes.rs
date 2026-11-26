@@ -66,6 +66,26 @@ pub fn main_tick_label(value: f64, power: i32, digits: usize) -> String {
     }
 }
 
+pub(crate) fn automatic_scientific_power(low: f64, high: f64) -> i64 {
+    let magnitude = low.abs().max(high.abs());
+    if magnitude == 0.0 {
+        return 0;
+    }
+    let exponent = magnitude.log10().floor() as i64;
+    if (-2..=2).contains(&exponent) {
+        0
+    } else {
+        exponent.clamp(-12, 12)
+    }
+}
+
+pub(crate) fn pin_axis_origin(bounds: &mut [f64]) {
+    bounds[0] = 0.;
+    if bounds[1] <= 0. {
+        bounds[1] = 1.;
+    }
+}
+
 /// Main application Grid X/Y values are target counts, not physical spacing.
 /// Keep its balanced density and 1/2/2.5/5 spacing semantics independent of
 /// the standalone Carbon workspace's explicit-step controls.
@@ -186,6 +206,7 @@ struct PointSample {
     col_index: usize,
     err_low: Option<f64>,
     err_high: Option<f64>,
+    x_error: [Option<f64>; 2],
 }
 
 #[derive(Clone, Debug)]
@@ -476,6 +497,63 @@ fn build_linear_ticks(
     }
 
     (major, minor)
+}
+
+pub(crate) fn fixed_axis_ticks(
+    lo: f64,
+    hi: f64,
+    step: f64,
+    subdivisions: usize,
+) -> (Vec<f64>, Vec<f64>) {
+    let mut major = Vec::new();
+    let mut minor = Vec::new();
+    if !lo.is_finite() || !hi.is_finite() || !step.is_finite() || hi <= lo || step <= 0. {
+        return (major, minor);
+    }
+    let first = (lo / step).floor();
+    let count = ((hi - lo) / step).ceil() as usize;
+    if count > 1000 {
+        return (major, minor);
+    }
+    let subdivisions = subdivisions.min(50);
+    for index in 0..=count + 1 {
+        let value = (first + index as f64) * step;
+        if value >= lo && value <= hi {
+            major.push(value);
+        }
+        for sub in 1..=subdivisions {
+            let value = value + step * sub as f64 / (subdivisions + 1) as f64;
+            if value > lo && value < hi {
+                minor.push(value);
+            }
+        }
+    }
+    (major, minor)
+}
+
+fn build_workbook_linear_ticks(
+    [lo, hi]: [f64; 2],
+    reverse: bool,
+    include_minor: bool,
+    settings: &Value,
+    axis: &str,
+) -> (Vec<Value>, Vec<f64>) {
+    let Some(step) = settings[axis]["step"].as_f64().filter(|step| *step > 0.) else {
+        return build_linear_ticks(lo, hi, 6, reverse, include_minor);
+    };
+    let subdivisions = settings[axis]["subdivisions"].as_u64().unwrap_or_default() as usize;
+    let (major, minor) = fixed_axis_ticks(lo, hi, step, subdivisions);
+    let norm = |value| {
+        let position = (value - lo) / (hi - lo);
+        if reverse {
+            1. - position
+        } else {
+            position
+        }
+    };
+    (major.into_iter().map(|value| json!({
+        "value": value, "coord": value, "norm": norm(value), "label": format_number(value),
+    })).collect(), minor.into_iter().map(norm).collect())
 }
 
 fn compute_y_domain(
@@ -1104,6 +1182,8 @@ fn compute_axis_plan_impl(
                             col_index,
                             err_low,
                             err_high,
+                            x_error: ["x_err_low", "x_err_high"]
+                                .map(|key| pt[key].as_f64().filter(|v| v.is_finite())),
                         });
                     }
                 }
@@ -1163,6 +1243,11 @@ fn compute_axis_plan_impl(
                         }
                     } else {
                         xs.push(xv);
+                    }
+                    if !use_log_x || xv > 0. {
+                        xs.extend(pt.x_error.into_iter().flatten()
+                            .filter(|x| !use_log_x || *x > 0.)
+                            .map(|x| if use_log_x { x.log10() } else { x }));
                     }
                 }
             }
@@ -1346,15 +1431,46 @@ fn compute_axis_plan_impl(
         }
     }
 
-    let x_domain = user_bounds.map(|[x0, x1, _, _]| [x0, x1]).unwrap_or(auto_x);
-    let y_domain = user_bounds.map(|[_, _, y0, y1]| [y0, y1]).unwrap_or(auto_y);
+    let workbook_y_padding = request["workbook_y_padding"].as_array();
+    if let Some(padding) =
+        workbook_y_padding.filter(|padding| padding.len() == 2 && !use_log_y && y_break.is_none())
+    {
+        if request["workbook_axis_zero_origin"]["y"] == true {
+            pin_axis_origin(&mut auto_y);
+        }
+        let span = auto_y[1] - auto_y[0];
+        let bottom = if auto_y[0] == 0. {
+            0.
+        } else {
+            padding[0].as_f64().unwrap_or(0.).clamp(0., 50.)
+        };
+        let top = padding[1].as_f64().unwrap_or(0.).clamp(0., 50.);
+        let padded = [
+            auto_y[0] - span * (bottom / 100.),
+            auto_y[1] + span * (top / 100.),
+        ];
+        if padded.iter().all(|limit| limit.is_finite()) && (padded[1] - padded[0]).is_finite() {
+            auto_y = padded;
+        }
+    }
+    let mut x_domain = user_bounds.map(|[x0, x1, _, _]| [x0, x1]).unwrap_or(auto_x);
+    let mut y_domain = user_bounds.map(|[_, _, y0, y1]| [y0, y1]).unwrap_or(auto_y);
+    if user_bounds.is_none() {
+        if request["workbook_axis_zero_origin"]["x"] == true && x_is_numeric && !use_log_x {
+            pin_axis_origin(&mut x_domain);
+        }
+        if request["workbook_axis_zero_origin"]["y"] == true && !use_log_y {
+            pin_axis_origin(&mut y_domain);
+        }
+    }
 
+    let tick_settings = &request["workbook_axis_tick_settings"];
     // 4. Build X ticks (numeric linear, numeric log, or categorical).
     let (x_ticks, x_minor_ticks) = if x_is_numeric {
         if use_log_x {
             build_log_ticks(x_domain[0], x_domain[1], reverse_x, log_superscript)
         } else {
-            build_linear_ticks(x_domain[0], x_domain[1], 6, reverse_x, minor_ticks)
+            build_workbook_linear_ticks(x_domain, reverse_x, minor_ticks, tick_settings, "x")
         }
     } else {
         let span = (x_domain[1] - x_domain[0]).max(1e-12);
@@ -1381,7 +1497,7 @@ fn compute_axis_plan_impl(
     } else if let Some(plan) = y_break {
         build_broken_y_ticks(y_domain[0], y_domain[1], plan, reverse_y, minor_ticks)
     } else {
-        build_linear_ticks(y_domain[0], y_domain[1], 6, reverse_y, minor_ticks)
+        build_workbook_linear_ticks(y_domain, reverse_y, minor_ticks, tick_settings, "y")
     };
 
     // 6. Compute Y2 domain & ticks when Dual Y is active.
@@ -1530,7 +1646,69 @@ pub fn compute_axis_plan(
     request: &Value,
     units: &dyn crate::units::UnitResolver,
 ) -> crate::Result<Value> {
-    compute_axis_plan_impl(request, units).map_err(crate::Error::Axes)
+    let mut plan = compute_axis_plan_impl(request, units).map_err(crate::Error::Axes)?;
+    if let Some(powers) = request["workbook_axis_powers"].as_object() {
+        let digits = request["axis_tick_digits"].as_u64().unwrap_or(4) as usize;
+        for (axis, eligible) in [
+            (
+                "x",
+                request["x_is_numeric"] == true && plan["use_log_x"] != true,
+            ),
+            ("y", plan["use_log_y"] != true),
+        ] {
+            if !eligible {
+                continue;
+            }
+            let domain = &plan[format!("{axis}_domain")];
+            let low = domain[0].as_f64().unwrap_or_default();
+            let high = domain[1].as_f64().unwrap_or_default();
+            let manual = powers.get(axis).and_then(Value::as_i64);
+            let mut power = manual
+                .unwrap_or_else(|| automatic_scientific_power(low, high))
+                .clamp(-12, 12) as i32;
+            let mut offset = None;
+            if let Some(ticks) = plan[format!("{axis}_ticks")].as_array_mut() {
+                let labels: Vec<_> = ticks
+                    .iter()
+                    .filter_map(|tick| {
+                        let value = tick["value"].as_f64()?;
+                        let label = if power == 0 {
+                            tick["label"].as_str().unwrap_or_default().to_owned()
+                        } else {
+                            main_tick_label(value, power, digits)
+                        };
+                        Some((value, label))
+                    })
+                    .collect();
+                if low != 0.
+                    && labels
+                        .windows(2)
+                        .any(|pair| pair[0].0 != pair[1].0 && pair[0].1 == pair[1].1)
+                {
+                    offset = Some(low);
+                    if manual.is_none() {
+                        power = automatic_scientific_power(0., high - low) as i32;
+                    }
+                }
+                if power != 0 || offset.is_some() {
+                    for tick in ticks {
+                        if let Some(value) = tick["value"].as_f64() {
+                            tick["label"] = json!(main_tick_label(
+                                value - offset.unwrap_or_default(),
+                                power,
+                                digits
+                            ));
+                        }
+                    }
+                }
+            }
+            plan["workbook_axis_powers"][axis] = json!(power);
+            if let Some(offset) = offset {
+                plan["workbook_axis_offsets"][axis] = json!(format!("{offset:+}"));
+            }
+        }
+    }
+    Ok(plan)
 }
 
 #[cfg(test)]
@@ -1539,6 +1717,42 @@ use crate::test_units::TestUnits;
 // Source file SHA-256: fa7da28aa8fd35298e3da67e690b350581e8f65b5e9b26c299205d3df3a222b6
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn workbook_power_only_changes_eligible_tick_text() {
+        let mut input = json!({"x_is_numeric": true, "series": [{"enabled": true,
+            "points": [{"x": 10000., "y": 1.}, {"x": 40000., "y": 10.}]}]});
+        let original = super::compute_axis_plan(&input, &TestUnits).unwrap();
+        input["workbook_axis_powers"] = json!({"x": null, "y": -1});
+        let scaled = super::compute_axis_plan(&input, &TestUnits).unwrap();
+        assert_eq!(scaled["workbook_axis_powers"], json!({"x": 4, "y": -1}));
+        assert_eq!(scaled["x_domain"], original["x_domain"]);
+        assert_eq!(scaled["y_domain"], original["y_domain"]);
+        assert_ne!(
+            scaled["x_ticks"][0]["label"],
+            original["x_ticks"][0]["label"]
+        );
+        input["log_y"] = json!(true);
+        input["x_is_numeric"] = json!(false);
+        let excluded = super::compute_axis_plan(&input, &TestUnits).unwrap();
+        assert!(excluded.get("workbook_axis_powers").is_none());
+    }
+
+    #[test]
+    fn workbook_ticks_distinguish_small_changes_on_a_large_origin() {
+        let input = json!({"x_is_numeric": true, "workbook_axis_powers": {"x": null},
+            "user_bounds": [1e12, 1e12 + 1., 0., 1.], "series": [{"enabled": true,
+            "points": [{"x": 1e12, "y": 0.}, {"x": 1e12 + 1., "y": 1.}]}]});
+        let plan = super::compute_axis_plan(&input, &TestUnits).unwrap();
+        assert_eq!(plan["x_domain"], json!([1e12, 1e12 + 1.]));
+        assert_eq!(plan["workbook_axis_offsets"]["x"], "+1000000000000");
+        assert_eq!(plan["workbook_axis_powers"]["x"], 0);
+        let ticks = plan["x_ticks"].as_array().unwrap();
+        assert!(ticks.len() > 2);
+        assert!(ticks
+            .windows(2)
+            .all(|pair| pair[0]["label"] != pair[1]["label"]));
+    }
+
     #[test]
     fn main_grid_uses_counts_for_small_large_and_proportional_domains() {
         let config = json!({"x_tick":5.,"y_tick":0.});

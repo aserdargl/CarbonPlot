@@ -25,6 +25,49 @@ pub struct PickIndex {
 }
 
 impl PickIndex {
+    pub(crate) fn from_ordered_line(samples: &[[f64; 2]]) -> Self {
+        let points = samples
+            .iter()
+            .copied()
+            .enumerate()
+            .map(|(i, xy)| Point { source: (0, i), xy })
+            .collect();
+        let mut index = Self {
+            points,
+            nodes: Vec::new(),
+        };
+        index.build_ordered(0, samples.len());
+        index
+    }
+
+    fn build_ordered(&mut self, start: usize, end: usize) -> usize {
+        let node = self.nodes.len();
+        self.nodes.push(Node {
+            bounds: [0.; 4],
+            range: start..end,
+            children: None,
+        });
+        let xs = [self.points[start].xy[0], self.points[end - 1].xy[0]];
+        let (low, high, children) = if end - start <= 32 {
+            let (low, high) = self.points[start..end]
+                .iter()
+                .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), p| {
+                    (low.min(p.xy[1]), high.max(p.xy[1]))
+                });
+            (low, high, None)
+        } else {
+            let mid = (start + end) / 2;
+            let left = self.build_ordered(start, mid);
+            let right = self.build_ordered(mid, end);
+            let a = self.nodes[left].bounds;
+            let b = self.nodes[right].bounds;
+            (a[2].min(b[2]), a[3].max(b[3]), Some((left, right)))
+        };
+        self.nodes[node].bounds = [xs[0], xs[1], low, high];
+        self.nodes[node].children = children;
+        node
+    }
+
     pub fn new(request: &Value) -> Option<Self> {
         let entries = request["entries"].as_array()?;
         let count: usize = entries
@@ -61,11 +104,15 @@ impl PickIndex {
             points,
             nodes: Vec::new(),
         };
-        result.build(0, result.points.len());
+        let sorted_x = result
+            .points
+            .windows(2)
+            .all(|p| !p[0].xy[0].total_cmp(&p[1].xy[0]).is_gt());
+        result.build(0, result.points.len(), sorted_x.then_some(0));
         Some(result)
     }
 
-    fn build(&mut self, start: usize, end: usize) -> usize {
+    fn build(&mut self, start: usize, end: usize, sorted_axis: Option<usize>) -> usize {
         let mut bounds = [
             f64::INFINITY,
             f64::NEG_INFINITY,
@@ -87,10 +134,13 @@ impl PickIndex {
         if end - start > 32 {
             let axis = usize::from(bounds[3] - bounds[2] > bounds[1] - bounds[0]);
             let mid = (start + end) / 2;
-            self.points[start..end]
-                .select_nth_unstable_by(mid - start, |a, b| a.xy[axis].total_cmp(&b.xy[axis]));
-            let left = self.build(start, mid);
-            let right = self.build(mid, end);
+            let child_order = sorted_axis.filter(|&sorted| sorted == axis);
+            if child_order.is_none() {
+                self.points[start..end]
+                    .select_nth_unstable_by(mid - start, |a, b| a.xy[axis].total_cmp(&b.xy[axis]));
+            }
+            let left = self.build(start, mid, child_order);
+            let right = self.build(mid, end, child_order);
             self.nodes[node].children = Some((left, right));
         }
         node
@@ -111,6 +161,22 @@ impl PickIndex {
             .all(|x| x.is_finite())
             || !(radius * radius).is_finite()
         {
+            if request["entries"][0]["x"].is_null() {
+                // An ordered line stores its complete source points here.
+                return self.points.iter().fold(None, |best: Option<Hit>, p| {
+                    let [x, y] = p.xy;
+                    let [px, py] = mapped(x, y, d, r);
+                    let distance = best.map_or(radius * radius, |hit| {
+                        (position[0] - hit.4).powi(2) + (position[1] - hit.5).powi(2)
+                    });
+                    let next = (position[0] - px).powi(2) + (position[1] - py).powi(2);
+                    if next <= distance {
+                        Some((0, p.source.1, x, y, px, py))
+                    } else {
+                        best
+                    }
+                });
+            }
             return pick(request, d, r, position, radius);
         }
         let mut distance = radius * radius;

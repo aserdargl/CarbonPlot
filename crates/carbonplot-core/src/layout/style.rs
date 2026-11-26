@@ -13,6 +13,9 @@ impl LayoutCore {
             .as_ref()
             .is_some_and(|r| r["result"]["main_scene"]["native_points"] == true)
         {
+            if !matches!(styles[0]["marker"]["shape"].as_str(), None | Some("none")) {
+                self.restore_main_line_arrays();
+            }
             let request = self
                 .main_request
                 .as_mut()

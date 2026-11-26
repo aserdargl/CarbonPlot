@@ -419,7 +419,7 @@ impl Recipe {
             ),
             (
                 self.replicate_mode.as_str(),
-                &["none", "sd", "se", "ci95"][..],
+                &["none", "sd", "se", "ci95", "sd_xy", "se_xy", "ci95_xy"][..],
             ),
             (self.error_display.as_str(), &["both", "bars", "band"][..]),
             (
@@ -474,6 +474,8 @@ struct Document {
     panels: Vec<Panel>,
     #[serde(default)]
     grid: Option<Grid>,
+    #[serde(default, skip_serializing_if = "WorkbookAxisPools::is_empty")]
+    axis_pools: WorkbookAxisPools,
 }
 
 impl Default for Document {
@@ -488,6 +490,7 @@ impl Default for Document {
                 recipe: Recipe::default(),
             }],
             grid: None,
+            axis_pools: WorkbookAxisPools::default(),
         }
     }
 }

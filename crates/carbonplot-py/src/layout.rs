@@ -253,6 +253,15 @@ impl CarbonPlotLayout {
     pub fn snapshot_json(&self) -> PyResult<String> {
         self.core.snapshot_json().map_err(value_error)
     }
+    #[pyo3(signature = (labels, cell_edges, manual=None))]
+    pub fn matrix_axis_json(
+        &self,
+        labels: Vec<String>,
+        cell_edges: bool,
+        manual: Option<[f64; 2]>,
+    ) -> String {
+        self.core.matrix_axis_json(labels, cell_edges, manual)
+    }
     pub fn workspace_snapshot_json(&self, analysis_json: &str) -> PyResult<String> {
         self.core
             .workspace_snapshot_json(analysis_json)
@@ -272,6 +281,11 @@ impl CarbonPlotLayout {
     }
     pub fn remove_panel(&mut self, id: &str) -> PyResult<String> {
         self.core.remove_panel(id).map_err(value_error)
+    }
+    pub fn workbook_axis_pools_json(&mut self, request_json: &str) -> PyResult<String> {
+        self.core
+            .workbook_axis_pools_json(request_json)
+            .map_err(value_error)
     }
     pub fn swap_panels(&mut self, source: &str, target: &str) -> PyResult<String> {
         self.core.swap_panels(source, target).map_err(value_error)
@@ -336,24 +350,46 @@ impl CarbonPlotLayout {
         }
         self.main_input_digest = None;
         self.main_transport_conversions = self.main_transport_conversions.wrapping_add(1);
+        if let Some((request, points)) = transport::ordered_line(payload)? {
+            let result = py
+                .detach(|| self.core.main_plot_ordered_line(request, &points))
+                .map_err(value_error)?;
+            let entry = &self.core.main_request().unwrap()["entries"][0];
+            let retained_points = py.detach(|| CarbonPlotPoints::from_ordered_line(entry, &points));
+            self.main_points = vec![Py::new(py, retained_points)?];
+            let output = transport::to_python_render(py, &result)?;
+            transport::attach_points(py, &output, &self.main_points)?;
+            self.main_input_digest = Some(digest);
+            return Ok(output);
+        }
         let request = transport::from_python(payload)?;
-        let reused = self.core.main_request() == Some(&request)
-            && self
-                .core
-                .main_result()
-                .is_some_and(|r| r["result"]["main_scene"]["native_points"] == true);
-        let result = py
-            .detach(|| self.core.main_plot_render_snapshot(request))
+        let (result, reused) = py
+            .detach(|| {
+                let reused = self.core.main_request() == Some(&request)
+                    && self
+                        .core
+                        .main_result()
+                        .is_some_and(|r| r["result"]["main_scene"]["native_points"] == true);
+                self.core
+                    .main_plot_render_snapshot(request)
+                    .map(|result| (result, reused))
+            })
             .map_err(value_error)?;
         let output = transport::to_python_render(py, &result)?;
         if !reused {
             self.main_points = if result["result"]["main_scene"]["native_points"] == true {
-                self.core.main_request().unwrap()["entries"]
+                let entries = self.core.main_request().unwrap()["entries"]
                     .as_array()
-                    .unwrap()
-                    .iter()
-                    .map(|entry| Py::new(py, CarbonPlotPoints::from_entry(entry)))
-                    .collect::<PyResult<_>>()?
+                    .unwrap();
+                py.detach(|| {
+                    entries
+                        .iter()
+                        .map(CarbonPlotPoints::from_entry)
+                        .collect::<Vec<_>>()
+                })
+                .into_iter()
+                .map(|points| Py::new(py, points))
+                .collect::<PyResult<_>>()?
             } else {
                 Vec::new()
             };
@@ -396,8 +432,11 @@ impl CarbonPlotLayout {
         margin: f64,
     ) -> PyResult<Option<Vec<(f64, f64, Py<PyBytes>)>>> {
         let points = self.core.main_native_path(index).map_err(value_error)?;
+        let tile_index = self.core.main_tile_index(index);
         Ok(py
-            .detach(|| carbonplot_qt_codec::tiles(points, domain, plot, dpr, margin))
+            .detach(|| {
+                carbonplot_qt_codec::indexed_tiles(points, tile_index, domain, plot, dpr, margin)
+            })
             .map(|tiles| {
                 tiles
                     .into_iter()

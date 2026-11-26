@@ -178,6 +178,7 @@ impl LayoutCore {
             serde_json::from_str(request_json).map_err(|e| message(e.to_string()))?;
         let result = crate::main_plot::prepare(&request).map_err(message)?;
         self.main_pick_index = None;
+        self.main_ordered_line = false;
         self.main_request = Some(request);
         let serialized = result.to_string();
         self.main_result = Some(result);
@@ -190,6 +191,7 @@ impl LayoutCore {
         if camera.iter().any(|v| !v.is_finite()) {
             return Err(message("Invalid CarbonPlot camera"));
         }
+        self.restore_main_line_arrays();
         let request = self
             .main_request
             .as_mut()
@@ -211,6 +213,7 @@ impl LayoutCore {
             serde_json::from_str(config_json).map_err(|e| message(e.to_string()))?;
         let styles: Value =
             serde_json::from_str(styles_json).map_err(|e| message(e.to_string()))?;
+        self.restore_main_line_arrays();
         let request = self
             .main_request
             .as_mut()
@@ -500,10 +503,7 @@ impl LayoutCore {
             (2, !log_y && config["zero_origin_y"] == true),
         ] {
             if enabled {
-                bounds[offset] = 0.;
-                if bounds[offset + 1] <= 0. {
-                    bounds[offset + 1] = 1.;
-                }
+                crate::axes::pin_axis_origin(&mut bounds[offset..offset + 2]);
             }
         }
         Ok(bounds)
@@ -516,31 +516,7 @@ impl LayoutCore {
         step: f64,
         subdivisions: usize,
     ) -> String {
-        let mut major = Vec::new();
-        let mut minor = Vec::new();
-        if minimum.is_finite()
-            && maximum.is_finite()
-            && step.is_finite()
-            && step > 0.
-            && maximum > minimum
-        {
-            let first = (minimum / step).floor();
-            let count = ((maximum - minimum) / step).ceil() as usize;
-            if count <= 1000 {
-                for index in 0..=count + 1 {
-                    let value = (first + index as f64) * step;
-                    if value >= minimum && value <= maximum {
-                        major.push(value);
-                    }
-                    for sub in 1..=subdivisions.min(50) {
-                        let value = value + step * sub as f64 / (subdivisions.min(50) + 1) as f64;
-                        if value > minimum && value < maximum {
-                            minor.push(value);
-                        }
-                    }
-                }
-            }
-        }
+        let (major, minor) = crate::axes::fixed_axis_ticks(minimum, maximum, step, subdivisions);
         serde_json::json!({"major": major, "minor": minor}).to_string()
     }
 

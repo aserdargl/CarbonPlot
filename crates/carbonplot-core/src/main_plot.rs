@@ -258,6 +258,41 @@ fn prepare_impl(request: &Value) -> Result<Value, String> {
 
 pub type MainPaths = Vec<Vec<Option<[f64; 2]>>>;
 
+/// Prepare an already validated, finite, strictly X-ordered line.
+pub(crate) fn prepare_ordered_line(request: &Value, points: &[[f64; 2]]) -> Result<Value, String> {
+    let config = &request["config"];
+    let entry = &request["entries"][0];
+    let [first_x, first_y] = points[0];
+    let x = [first_x, points[points.len() - 1][0]];
+    let y = points
+        .iter()
+        .fold([first_y, first_y], |[low, high], &[_, value]| {
+            [low.min(value), high.max(value)]
+        });
+    let xr = tight_bounds(&x, config["zero_origin"] == true);
+    let yr = tight_bounds(&y, config["zero_origin_y"] == true);
+    if !(xr[1] - xr[0]).is_finite() || !(yr[1] - yr[0]).is_finite() {
+        return Err("CarbonPlot axis span exceeds the finite display range.".into());
+    }
+    let series = json!({
+        "id": entry["id"], "name": entry["name"], "enabled": true,
+        "points": [{"x": first_x, "y": first_y, "raw_y": first_y, "source_index": 0,
+                    "row_identity": entry["indices"][0], "col_index": 0, "x_label": first_x.to_string()}]
+    });
+    snapshot(
+        request,
+        vec![series],
+        vec![entry["style"].clone()],
+        points.len(),
+        vec![],
+        json!({
+            "kind":"cartesian", "tight_bounds":true, "native_points":true,
+            "paths":[{"series":0,"points":[],"role":"line"}], "fills":[], "markers":[], "hits":[],
+            "bounds":[xr[0],xr[1],yr[0],yr[1]], "raw_bounds":[x[0],x[1],y[0],y[1]], "notes":[]
+        }),
+    )
+}
+
 /// Rendering keeps full source arrays/geometry in Rust. Point metadata is only
 /// materialized by the full public snapshot API or by an actual point pick.
 fn prepare_render_impl(request: &Value) -> Result<(Value, MainPaths), String> {
@@ -586,6 +621,9 @@ fn snapshot(
 ) -> Result<Value, String> {
     let config = &request["config"];
     let (x_title, y_title) = axis_titles(request);
+    if crate::view_transform::ViewTransform::from_config(config).active() {
+        scene["view_transform"] = Value::Bool(true);
+    }
     scene["legend_style"] = legend_style(config);
     scene["axis_powers"] = request.get("axis_powers").cloned().unwrap_or(json!({}));
     scene["auto_bounds"] = scene["bounds"].clone();
@@ -659,7 +697,11 @@ pub fn axis_titles(request: &Value) -> (Value, Value) {
             }
         }
     }
-    (x, y)
+    crate::view_transform::ViewTransform::from_config(config).titles(
+        x,
+        y,
+        request["language"] == "TR",
+    )
 }
 
 /// Marker styles use cached projected/source points, without rerunning statistics.
@@ -825,20 +867,10 @@ pub fn reframe(result: &mut Value) -> Result<(), String> {
         for (axis, offset) in [("x", 0), ("y", 2)] {
             // None means Auto; explicit zero means deliberately unscaled.
             let power = state["powers"][axis].as_i64().unwrap_or_else(|| {
-                let magnitude = raw[offset]
-                    .unwrap()
-                    .abs()
-                    .max(raw[offset + 1].unwrap().abs());
-                let exponent = if magnitude > 0. {
-                    magnitude.log10().floor() as i64
-                } else {
-                    0
-                };
-                if !(-2..=3).contains(&exponent) {
-                    exponent.clamp(-12, 12)
-                } else {
-                    0
-                }
+                crate::axes::automatic_scientific_power(
+                    raw[offset].unwrap(),
+                    raw[offset + 1].unwrap(),
+                )
             });
             result["main_scene"]["axis_powers"][axis] = json!(power);
         }

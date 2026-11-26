@@ -253,7 +253,7 @@ pub(super) fn render_band(job: &RasterJob, pre: &Prefilter, band: &mut Band) {
             raster_triangle(g, band, face, style.mode != "hidden_line");
         }
     }
-    if style.mode != "surface" && style.mode != "points" {
+    if (style.mode != "surface" && style.mode != "points") || !style.line_series.is_empty() {
         for (index, &(a, b)) in job.lines.iter().enumerate() {
             if let Some(&(low, high)) = pre.lines.get(index) {
                 if high < band.y0 as i32 || low >= band.y1 as i32 {
@@ -261,6 +261,9 @@ pub(super) fn render_band(job: &RasterJob, pre: &Prefilter, band: &mut Band) {
                 }
             }
             let series = job.source[a].series;
+            if style.mode == "surface" && !style.line_series.contains(&series) {
+                continue;
+            }
             let color = if style.mode == "surface_wire" {
                 [25, 35, 55, 160]
             } else {
@@ -285,6 +288,9 @@ pub(super) fn render_band(job: &RasterJob, pre: &Prefilter, band: &mut Band) {
     }
     if ["points", "line_points"].contains(&style.mode.as_str()) {
         for (i, vertex) in job.source.iter().enumerate() {
+            if !vertex.sample {
+                continue;
+            }
             let p = g.vertices[i].p;
             let radius = (*style.sizes.get(vertex.series).unwrap_or(&7.) * 0.5)
                 .clamp(0.5, (50. * style.pixel_ratio).max(0.5));
@@ -380,7 +386,7 @@ pub(super) fn raster_into(
                 } else {
                     Vec::new()
                 },
-                lines: if style.mode != "surface" && style.mode != "points" {
+                lines: if (style.mode != "surface" && style.mode != "points") || !style.line_series.is_empty() {
                     job.lines
                         .par_iter()
                         .map(|&(a, b)| {
