@@ -253,7 +253,7 @@ fn fit(x: &[f64], y: &[f64]) -> Option<Vec<Option<[f64; 2]>>> {
 // Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_main.rs:224-533
 // Source file SHA-256: 46695c4469d545fd554725854c8cb4f5db96dcf462dafd694794864f5c4dedbf
 fn prepare_impl(request: &Value) -> Result<Value, String> {
-    prepare_scene(request, false, &mut Vec::new())
+    prepare_scene(request, false, false, &mut Vec::new())
 }
 
 pub type MainPaths = Vec<Vec<Option<[f64; 2]>>>;
@@ -307,13 +307,14 @@ fn prepare_render_impl(request: &Value) -> Result<(Value, MainPaths), String> {
             })
         });
     let mut paths = Vec::new();
-    let value = prepare_scene(request, compact, &mut paths)?;
+    let value = prepare_scene(request, compact, request["retain_xyz"] == true, &mut paths)?;
     Ok((value, paths))
 }
 
 fn prepare_scene(
     request: &Value,
     compact: bool,
+    retain_xyz: bool,
     retained_paths: &mut MainPaths,
 ) -> Result<Value, String> {
     let config = &request["config"];
@@ -337,7 +338,7 @@ fn prepare_scene(
     }
     let is_3d = mode == 12 || entries.iter().any(|e| e["z"].is_array());
     if is_3d {
-        return prepare_xyz(request);
+        return prepare_xyz(request, retain_xyz);
     }
     let mut scene = Scene {
         native_paths: compact.then(Vec::new),
@@ -904,7 +905,7 @@ pub fn reframe(result: &mut Value) -> Result<(), String> {
 
 // Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_main.rs:766-954
 // Source file SHA-256: 46695c4469d545fd554725854c8cb4f5db96dcf462dafd694794864f5c4dedbf
-fn prepare_xyz(request: &Value) -> Result<Value, String> {
+fn prepare_xyz(request: &Value, retain: bool) -> Result<Value, String> {
     let entries = request["entries"].as_array().ok_or("Expected XYZ series")?;
     let mode = request["config"]["plot_type"].as_i64().unwrap_or(0);
     let mut all = Vec::new();
@@ -1042,7 +1043,13 @@ fn prepare_xyz(request: &Value) -> Result<Value, String> {
         }
     }
     for (s, points) in sources.iter().enumerate() {
-        let projected: Vec<_> = points.iter().map(|p| p.map(project)).collect();
+        if retain && mode != 12 {
+            series.push(json!({"id":entries[s]["id"],"name":entries[s]["name"],"enabled":true,"points":[]}));
+            continue;
+        }
+        let projected: Vec<_> = if retain { Vec::new() } else {
+            points.iter().map(|p| p.map(project)).collect()
+        };
         if mode == 12 {
             let mut xs: Vec<_> = points.iter().flatten().map(|p| p[0]).collect();
             xs.sort_by(f64::total_cmp);
@@ -1063,7 +1070,7 @@ fn prepare_xyz(request: &Value) -> Result<Value, String> {
                     "{}: surface wireframe requires a unique rectangular XYZ grid.",
                     entries[s]["name"].as_str().unwrap_or("Series")
                 ));
-            } else {
+            } else if !retain {
                 for y in &ys {
                     scene.path(
                         s,
@@ -1102,14 +1109,11 @@ fn prepare_xyz(request: &Value) -> Result<Value, String> {
         }
         series.push(json!({"id":entries[s]["id"],"name":entries[s]["name"],"enabled":true,"points":inspection}));
     }
-    snapshot(
-        request,
-        series,
-        styles,
-        all.len(),
-        vec![],
-        json!({"kind":"xyz","paths":scene.paths,"fills":scene.fills,"markers":scene.markers,"hits":scene.hits,"labels":labels,"bounds":[-0.85,0.85,-0.85,0.85],"limits":limits,"auto_limits":auto_limits,"camera":[yaw.to_degrees(),pitch.to_degrees()],"notes":notes}),
-    )
+    let mut scene = json!({"kind":"xyz","paths":scene.paths,"fills":scene.fills,"markers":scene.markers,"hits":scene.hits,"labels":labels,"bounds":[-0.85,0.85,-0.85,0.85],"limits":limits,"auto_limits":auto_limits,"camera":[yaw.to_degrees(),pitch.to_degrees()],"notes":notes});
+    if retain {
+        scene["retained_xyz"] = Value::Bool(true);
+    }
+    snapshot(request, series, styles, all.len(), vec![], scene)
 }
 
 pub fn prepare(request: &Value) -> crate::Result<Value> {

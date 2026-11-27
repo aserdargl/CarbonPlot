@@ -304,9 +304,22 @@ impl CarbonPlotLayout {
         self.core.restore_json(document_json).map_err(value_error)
     }
 
-    fn create_scene_3d(&self, input_json: &str) -> PyResult<CarbonPlotScene3D> {
-        self.core
-            .create_scene_3d(input_json)
+    fn create_scene_3d(&self, py: Python<'_>, input_json: &str) -> PyResult<CarbonPlotScene3D> {
+        py.detach(|| self.core.create_scene_3d(input_json))
+            .map(|core| CarbonPlotScene3D { core })
+            .map_err(value_error)
+    }
+
+    fn create_retained_xyz_scene(
+        &self,
+        py: Python<'_>,
+        metadata: &str,
+        sources: Vec<Py<CarbonPlotPoints>>,
+    ) -> PyResult<CarbonPlotScene3D> {
+        let points = sources.iter().map(|source| {
+            source.borrow(py).xyz().ok_or_else(|| value_error("Expected retained XYZ samples"))
+        }).collect::<PyResult<Vec<_>>>()?;
+        py.detach(|| carbonplot_core::scene3d::Scene3D::from_indexed_points(metadata, &points))
             .map(|core| CarbonPlotScene3D { core })
             .map_err(value_error)
     }
@@ -377,14 +390,16 @@ impl CarbonPlotLayout {
             .map_err(value_error)?;
         let output = transport::to_python_render(py, &result)?;
         if !reused {
-            self.main_points = if result["result"]["main_scene"]["native_points"] == true {
+            let scene = &result["result"]["main_scene"];
+            let xyz = scene["retained_xyz"] == true;
+            self.main_points = if xyz || scene["native_points"] == true {
                 let entries = self.core.main_request().unwrap()["entries"]
                     .as_array()
                     .unwrap();
                 py.detach(|| {
                     entries
                         .iter()
-                        .map(CarbonPlotPoints::from_entry)
+                        .map(if xyz { CarbonPlotPoints::from_xyz_entry } else { CarbonPlotPoints::from_entry })
                         .collect::<Vec<_>>()
                 })
                 .into_iter()

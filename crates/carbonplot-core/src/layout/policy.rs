@@ -241,7 +241,11 @@ impl LayoutCore {
             entry["style"] = styles[i].clone();
         }
         if reproject {
-            *result = crate::main_plot::prepare(request).map_err(message)?;
+            *result = if result["result"]["main_scene"]["retained_xyz"] == true {
+                crate::main_plot::prepare_render(request).map_err(message)?.0
+            } else {
+                crate::main_plot::prepare(request).map_err(message)?
+            };
             return Ok(result.to_string());
         }
         let scene = &mut result["result"];

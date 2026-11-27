@@ -198,6 +198,8 @@ struct Series {
     #[serde(default)]
     name: String,
     points: Vec<Option<V3>>,
+    #[serde(skip)]
+    source_indices: Option<Vec<usize>>,
     #[serde(default)]
     triangles: Option<Vec<[usize; 3]>>,
     #[serde(default)]

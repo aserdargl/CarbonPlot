@@ -7,8 +7,8 @@ pub struct CarbonPlotScene3D {
 #[pymethods]
 impl CarbonPlotScene3D {
     #[new]
-    fn new(input_json: &str) -> PyResult<Self> {
-        carbonplot_core::scene3d::Scene3D::new(input_json)
+    fn new(py: Python<'_>, input_json: &str) -> PyResult<Self> {
+        py.detach(|| carbonplot_core::scene3d::Scene3D::new(input_json))
             .map(|core| Self { core })
             .map_err(value_error)
     }
@@ -73,8 +73,8 @@ impl CarbonPlotScene3D {
             .map_err(value_error)?;
         Ok(PyBytes::new(py, &bytes))
     }
-    fn pick_json(&self, x: f64, y: f64, radius: f64) -> PyResult<String> {
-        self.core.pick_json(x, y, radius).map_err(value_error)
+    fn pick_json(&self, py: Python<'_>, x: f64, y: f64, radius: f64) -> PyResult<String> {
+        py.detach(|| self.core.pick_json(x, y, radius)).map_err(value_error)
     }
     fn mesh_indices<'py>(&self, py: Python<'py>) -> (Bound<'py, PyBytes>,Bound<'py, PyBytes>,Bound<'py, PyBytes>) {
         let (triangles, lines, series) = py.detach(|| self.core.mesh_indices());

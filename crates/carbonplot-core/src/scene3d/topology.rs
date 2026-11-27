@@ -88,7 +88,30 @@ impl Scene3D {
         )
     }
     pub fn with_executor(input: &str, executor: crate::executor::Executor) -> Result<Self, String> {
-        let mut input: Input = serde_json::from_str(input).map_err(|e| e.to_string())?;
+        let input = serde_json::from_str(input).map_err(|e| e.to_string())?;
+        Self::from_input(input, executor)
+    }
+
+    pub fn from_indexed_points(
+        metadata: &str,
+        xyz: &[std::sync::Arc<[crate::layout::points::IndexedXyz]>],
+    ) -> Result<Self, String> {
+        let mut input: Input = serde_json::from_str(metadata).map_err(|e| e.to_string())?;
+        if xyz.len() != input.series.len() || !input.matrix.is_empty() {
+            return Err("XYZ source count does not match scene metadata".into());
+        }
+        for (series, points) in input.series.iter_mut().zip(xyz) {
+            if !series.points.is_empty() {
+                return Err("XYZ metadata must not also contain points".into());
+            }
+            series.source_indices = Some(points.iter().map(|(source, _)| *source).collect());
+            series.points = points.iter().map(|(_, point)| Some(*point)).collect();
+        }
+        let executor = crate::executor::Executor::with_available_workers().map_err(|e| e.to_string())?;
+        Self::from_input(input, executor)
+    }
+
+    fn from_input(mut input: Input, executor: crate::executor::Executor) -> Result<Self, String> {
         if !["surface", "wireframe", "lines", "points", "line_points"]
             .contains(&input.mode.as_str())
         {
@@ -145,6 +168,7 @@ impl Scene3D {
                 triangles: None,
                 segments: None,
                 points,
+                source_indices: None,
             }];
             Some((rows, cols))
         } else {
@@ -233,8 +257,9 @@ impl Scene3D {
         };
         for (series, s) in input.series.iter().enumerate() {
             let mut map = vec![None; s.points.len()];
-            let mut prev = None;
+            let mut prev: Option<(usize, usize)> = None;
             for (index, p) in s.points.iter().enumerate() {
+                let source = s.source_indices.as_ref().map_or(index, |indices| indices[index]);
                 if let Some(p) = p.filter(|p| valid(*p)) {
                     let q = std::array::from_fn(|a| {
                         let v = if result.log_axes[a] {
@@ -249,17 +274,20 @@ impl Scene3D {
                         raw: p,
                         q,
                         series,
-                        index,
+                        index: source,
                         normal: [0.; 3],
                         sample: true,
                     });
                     map[index] = Some(id);
-                    if let Some(prev) = prev {
-                        if s.segments.is_none() && ["lines", "line_points", "points"].contains(&result.mode.as_str()) {
-                            result.lines.push((prev, id));
+                    if let Some((previous_source, previous_vertex)) = prev {
+                        if previous_source.checked_add(1) == Some(source)
+                            && s.segments.is_none()
+                            && ["lines", "line_points", "points"].contains(&result.mode.as_str())
+                        {
+                            result.lines.push((previous_vertex, id));
                         }
                     }
-                    prev = Some(id);
+                    prev = Some((source, id));
                 } else {
                     prev = None;
                 }

@@ -36,6 +36,14 @@ impl CarbonPlotPoints {
         }
     }
 
+    pub(crate) fn from_xyz_entry(entry: &Value) -> Self {
+        Self { points: carbonplot_core::layout::points::OwnedPoints::from_xyz_entry(entry) }
+    }
+
+    pub(crate) fn xyz(&self) -> Option<std::sync::Arc<[carbonplot_core::layout::points::IndexedXyz]>> {
+        self.points.xyz()
+    }
+
     pub(crate) fn from_entry(entry: &Value) -> Self {
         Self {
             points: carbonplot_core::layout::points::OwnedPoints::from_entry(entry),
