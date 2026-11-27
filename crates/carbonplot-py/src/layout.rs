@@ -59,12 +59,12 @@ impl CarbonPlotLayout {
     }
     pub fn coordinate_map_json(
         &self,
+        py: Python<'_>,
         projection_json: &str,
         points_json: &str,
         from_screen: bool,
     ) -> PyResult<String> {
-        self.core
-            .coordinate_map_json(projection_json, points_json, from_screen)
+        py.detach(|| self.core.coordinate_map_json(projection_json, points_json, from_screen))
             .map_err(value_error)
     }
     pub fn series_identity_json(&self, graph: &str, series_json: &str) -> PyResult<String> {
@@ -126,9 +126,8 @@ impl CarbonPlotLayout {
             .main_plot_style_json(config_json, styles_json, names)
             .map_err(value_error)
     }
-    pub fn axis_plan_json(&self, request_json: &str) -> PyResult<String> {
-        self.core
-            .axis_plan_json(request_json, &crate::units::AdapterUnits)
+    pub fn axis_plan_json(&self, py: Python<'_>, request_json: &str) -> PyResult<String> {
+        py.detach(|| self.core.axis_plan_json(request_json, &crate::units::AdapterUnits))
             .map_err(value_error)
     }
     pub fn legend_row_height(&self, font_height: f64) -> PyResult<f64> {
@@ -166,9 +165,8 @@ impl CarbonPlotLayout {
             .legend_order(keys, order, selected, first)
             .map_err(value_error)
     }
-    pub fn science_plan_json(&self, request_json: &str) -> PyResult<String> {
-        self.core
-            .science_plan_json(request_json, &crate::units::AdapterUnits)
+    pub fn science_plan_json(&self, py: Python<'_>, request_json: &str) -> PyResult<String> {
+        py.detach(|| self.core.science_plan_json(request_json, &crate::units::AdapterUnits))
             .map_err(value_error)
     }
     pub fn series_bindings_json(&self, state_json: &str, action_json: &str) -> PyResult<String> {
@@ -424,12 +422,11 @@ impl CarbonPlotLayout {
         self.main_input_digest = None;
         let config = transport::from_python(config)?;
         let styles = transport::from_python(styles)?;
-        let result = self
-            .core
-            .main_plot_style(config, styles, names)
+        let result = py.detach(|| self.core.main_plot_style(config, styles, names))
             .map_err(value_error)?;
         let output = transport::to_python_render(py, &result)?;
-        if result["result"]["main_scene"]["native_points"] == true {
+        let scene = &result["result"]["main_scene"];
+        if scene["native_points"] == true || scene["retained_xyz"] == true {
             transport::attach_points(py, &output, &self.main_points)?;
         }
         Ok(output)

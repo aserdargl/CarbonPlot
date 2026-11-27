@@ -150,6 +150,10 @@ impl Scene3D {
         Ok(packet.to_string())
     }
     pub fn raster_frame(&mut self) -> Result<Vec<u8>, String> {
+        Ok(self.raster_frame_bytes()?.to_vec())
+    }
+
+    pub fn raster_frame_bytes(&mut self) -> Result<&[u8], String> {
         let f = self
             .frame
             .as_mut()
@@ -196,7 +200,7 @@ impl Scene3D {
                 f.depth = depth;
             }
         }
-        Ok(f.rgba.clone())
+        Ok(&f.rgba)
     }
     pub fn pick_json(&self, x: f64, y: f64, radius: f64) -> Result<String, String> {
         let f = self

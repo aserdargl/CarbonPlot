@@ -69,9 +69,9 @@ impl CarbonPlotScene3D {
     }
     fn raster_frame<'py>(&mut self, py: Python<'py>) -> PyResult<Bound<'py, PyBytes>> {
         let bytes = py
-            .detach(|| self.core.raster_frame())
+            .detach(|| self.core.raster_frame_bytes())
             .map_err(value_error)?;
-        Ok(PyBytes::new(py, &bytes))
+        Ok(PyBytes::new(py, bytes))
     }
     fn pick_json(&self, py: Python<'_>, x: f64, y: f64, radius: f64) -> PyResult<String> {
         py.detach(|| self.core.pick_json(x, y, radius)).map_err(value_error)
