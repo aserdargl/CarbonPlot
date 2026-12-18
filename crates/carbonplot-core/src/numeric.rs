@@ -99,3 +99,100 @@ mod edge_tests {
         assert!(lerp(1.0, 2.0, f64::NAN).is_nan());
     }
 }
+
+pub(crate) fn format_general(value: f64, precision: usize) -> String {
+    let precision = precision.max(1);
+    // Round to the requested significant digits before choosing fixed or scientific form.
+    let scientific = format!("{:.*e}", precision - 1, value.abs());
+    let (mantissa, exponent) = scientific
+        .split_once('e')
+        .expect("finite scientific format");
+    let exponent: i32 = exponent.parse().expect("numeric scientific exponent");
+    let mantissa = if mantissa.contains('.') {
+        mantissa.trim_end_matches('0').trim_end_matches('.')
+    } else {
+        mantissa
+    };
+    let mut text = if value.is_sign_negative() {
+        "-".to_owned()
+    } else {
+        String::new()
+    };
+    if !(-4..precision as i32).contains(&exponent) {
+        let sign = if exponent < 0 { '-' } else { '+' };
+        text.push_str(mantissa);
+        text.push_str(&format!("e{sign}{:02}", exponent.unsigned_abs()));
+        return text;
+    }
+    let digits = mantissa.replace('.', "");
+    let decimal = exponent + 1;
+    if decimal <= 0 {
+        text.push_str("0.");
+        text.extend(std::iter::repeat_n('0', (-decimal) as usize));
+        text.push_str(&digits);
+    } else {
+        let decimal = decimal as usize;
+        if decimal >= digits.len() {
+            text.push_str(&digits);
+            text.extend(std::iter::repeat_n('0', decimal - digits.len()));
+        } else {
+            text.push_str(&digits[..decimal]);
+            text.push('.');
+            text.push_str(&digits[decimal..]);
+        }
+    }
+    text
+}
+
+pub fn display_value(value: f64, digits: usize) -> String {
+    let magnitude = value.abs();
+    if !value.is_finite() {
+        return "—".into();
+    }
+    if magnitude >= 1e5 || (magnitude > 0.0 && magnitude < 1e-3) {
+        return format_general(value, digits.saturating_sub(1).max(2));
+    }
+    let rounded = value.round_ties_even();
+    let text = if (value - rounded).abs() < 1e-9 {
+        (rounded as i64).to_string()
+    } else {
+        format_general(value, digits)
+    };
+    if text.contains('e') {
+        return text;
+    }
+    let start = usize::from(text.starts_with('-'));
+    let end = text.find('.').unwrap_or(text.len());
+    let mut grouped = String::from(&text[..start]);
+    for index in start..end {
+        if index > start && (end - index) % 3 == 0 {
+            grouped.push(',');
+        }
+        grouped.push(char::from(text.as_bytes()[index]));
+    }
+    grouped.push_str(&text[end..]);
+    grouped
+}
+
+#[cfg(test)]
+mod display_tests {
+    use super::display_value;
+
+    #[test]
+    fn display_preserves_grouping_rounding_and_scientific_thresholds() {
+        for (value, digits, text) in [
+            (f64::NAN, 4, "—"),
+            (-0., 0, "0"),
+            (12_345.6, 0, "1e+04"),
+            (12.5, 2, "12"),
+            (13.5, 2, "14"),
+            (99_999.9999, 6, "100,000"),
+            (-99_999.999_999_999_99, 9, "-100,000"),
+            (0.000999999, 4, "0.001"),
+            (f64::from_bits(1), 9, "4.9406565e-324"),
+            (1_234_567.89, 9, "1234567.9"),
+        ] {
+            assert_eq!(display_value(value, digits), text);
+        }
+    }
+}

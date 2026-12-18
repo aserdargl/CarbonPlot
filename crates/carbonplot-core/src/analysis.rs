@@ -1718,6 +1718,54 @@ pub fn carbon_plot_analyze_json(request_json: &str) -> crate::Result<String> {
     serde_json::to_string(&response).map_err(|err| crate::Error::Analysis(err.to_string()))
 }
 
+pub(crate) fn analyze_matrix_value(request: serde_json::Value) -> crate::Result<serde_json::Value> {
+    let request = serde_json::from_value(request)
+        .map_err(|error| crate::Error::Analysis(format!("Invalid CarbonPlot request JSON: {error}")))?;
+    serde_json::to_value(analyze_matrix(request))
+        .map_err(|error| crate::Error::Analysis(error.to_string()))
+}
+
+pub fn analyze_host_matrix(
+    options: serde_json::Value,
+    cells: Vec<Vec<String>>,
+    sheet_cells: HashMap<String, Vec<Vec<String>>>,
+) -> crate::Result<serde_json::Value> {
+    let mut request: AnalyzeRequest = serde_json::from_value(options)
+        .map_err(|err| crate::Error::Analysis(format!("Invalid CarbonPlot request JSON: {err}")))?;
+    request.cells = cells;
+    request.sheet_cells = sheet_cells;
+    if !matches!(
+        request.header_mode.as_str(),
+        "auto" | "banner_and_header" | "single_header" | "none"
+    ) {
+        request.header_mode = default_auto();
+    }
+    if !matches!(
+        request.orientation.as_str(),
+        "rows_as_series" | "cols_as_series"
+    ) {
+        request.orientation = default_orientation();
+    }
+    if !matches!(request.x_mode.as_str(), "auto" | "numeric" | "categorical") {
+        request.x_mode = default_auto();
+    }
+    if !matches!(
+        request.normalization.as_str(),
+        "raw" | "row_max_pct" | "first_pct" | "total_share_pct"
+    ) {
+        request.normalization = default_raw();
+    }
+    request.smooth_samples = request.smooth_samples.max(16);
+    request.lang = if request.lang.eq_ignore_ascii_case("EN") {
+        "EN"
+    } else {
+        "TR"
+    }
+    .into();
+    serde_json::to_value(analyze_matrix(request))
+        .map_err(|err| crate::Error::Analysis(err.to_string()))
+}
+
 pub fn carbon_plot_parse_text_json(text: &str) -> crate::Result<String> {
     let cells = parse_clipboard_text(text);
     let payload = serde_json::json!({

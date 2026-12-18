@@ -55,6 +55,164 @@ enum WorkbookAxisAction {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct WorkbookPoolNavigation {
+    panel: String,
+    previous: [f64; 4],
+    automatic: [f64; 4],
+    local: Option<[f64; 4]>,
+    bounds: Option<[f64; 4]>,
+    linked: [bool; 2],
+    basis: [Option<WorkbookAxisBasis>; 2],
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+enum WorkbookPanelAxes {
+    Matrix {
+        bounds: [AxisRange; 2],
+        numeric: [bool; 2],
+    },
+    Cartesian {
+        bounds: [f64; 4],
+        chart_type: String,
+        numeric_x: bool,
+        log_x: bool,
+        log_y: bool,
+        y_break_mode: String,
+        x_unit: String,
+        y_unit: String,
+    },
+}
+
+impl WorkbookPanelAxes {
+    fn domains(self) -> ([f64; 4], [Option<WorkbookAxisDomain>; 2]) {
+        fn domain(bounds: AxisRange, logarithmic: bool, unit: String) -> WorkbookAxisDomain {
+            WorkbookAxisDomain {
+                bounds,
+                logarithmic,
+                unit,
+            }
+        }
+        match self {
+            Self::Matrix {
+                bounds: [x, y],
+                numeric,
+            } => (
+                [x[0], x[1], y[0], y[1]],
+                [
+                    numeric[0].then(|| domain(x, false, String::new())),
+                    numeric[1].then(|| domain(y, false, String::new())),
+                ],
+            ),
+            Self::Cartesian {
+                bounds: all @ [x0, x1, y0, y1],
+                chart_type,
+                numeric_x,
+                log_x,
+                log_y,
+                y_break_mode,
+                x_unit,
+                y_unit,
+            } => (
+                all,
+                [
+                    (numeric_x && !matches!(chart_type.as_str(), "grouped_bar" | "stacked_bar"))
+                        .then(|| domain([x0, x1], log_x, x_unit)),
+                    (y_break_mode == "none")
+                        .then(|| domain([y0, y1], log_y && chart_type != "stacked_bar", y_unit)),
+                ],
+            ),
+        }
+    }
+}
+
+impl LayoutCore {
+    pub fn workbook_axis_pool_members(&self) -> Vec<&str> {
+        if !self.document.enabled {
+            return Vec::new();
+        }
+        [&self.document.axis_pools.x, &self.document.axis_pools.y]
+            .into_iter()
+            .flat_map(|pools| pools.values())
+            .flat_map(|pool| pool.members.iter().map(String::as_str))
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .collect()
+    }
+
+    pub fn resolve_workbook_panel_axes(&self, panels: Value) -> Result<Value> {
+        let panels: BTreeMap<String, WorkbookPanelAxes> =
+            serde_json::from_value(panels).map_err(message)?;
+        let mut automatic = BTreeMap::new();
+        let mut bases = BTreeMap::new();
+        let mut domains = BTreeMap::new();
+        for (identity, axes) in panels {
+            let (bounds, axes) = axes.domains();
+            let basis = axes.each_ref().map(|entry| {
+                entry.as_ref().map(|axis| WorkbookAxisBasis {
+                    logarithmic: axis.logarithmic,
+                    unit: axis.unit.clone(),
+                })
+            });
+            automatic.insert(identity.clone(), bounds);
+            bases.insert(identity.clone(), basis);
+            domains.insert(identity, axes);
+        }
+        let mut result = self.document.axis_pools.resolve(domains);
+        result["automatic"] = serde_json::to_value(automatic).map_err(message)?;
+        result["bases"] = serde_json::to_value(bases).map_err(message)?;
+        Ok(result)
+    }
+
+    pub fn navigate_workbook_axis_pools(&mut self, request: Value) -> Result<Value> {
+        let request: WorkbookPoolNavigation = serde_json::from_value(request).map_err(message)?;
+        let current = request.local.unwrap_or(request.automatic);
+        let mut local = current;
+        let mut pools = None;
+        for (index, (axis, basis)) in [WorkbookAxis::X, WorkbookAxis::Y]
+            .into_iter()
+            .zip(request.basis)
+            .enumerate()
+        {
+            let offset = index * 2;
+            let bounds = request
+                .bounds
+                .map(|values| [values[offset], values[offset + 1]]);
+            let previous = [request.previous[offset], request.previous[offset + 1]];
+            if request.linked[index] {
+                if bounds != Some(previous) {
+                    let candidate = pools.get_or_insert_with(|| self.document.axis_pools.clone());
+                    candidate.apply(
+                        WorkbookAxisAction::Bounds {
+                            panel: request.panel.clone(),
+                            axis,
+                            bounds,
+                            basis,
+                        },
+                        &self.document.panels,
+                    )?;
+                }
+            } else if let Some(bounds) = bounds {
+                local[offset..offset + 2].copy_from_slice(&bounds);
+            }
+        }
+        let state = if let Some(pools) = pools {
+            self.document.axis_pools = pools;
+            Some(self.panel_state()?)
+        } else {
+            None
+        };
+        let bounds = request.bounds.and(if local == current {
+            request.local
+        } else {
+            Some(local)
+        });
+        Ok(serde_json::json!({"bounds": bounds, "state": state}))
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct WorkbookAxisDomain {
     bounds: AxisRange,
     logarithmic: bool,

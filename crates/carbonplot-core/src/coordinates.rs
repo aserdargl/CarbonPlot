@@ -44,7 +44,118 @@ pub struct Break {
     pub gap_fraction: f64,
 }
 
+/// Forward projection for the painter, including points inside the broken-axis
+/// gap. The paint device clips that region after constructing the full path.
+#[derive(Clone)]
+pub struct CurveProjection {
+    pub viewport: [f64; 4], // left, bottom, width, height
+    pub domain: [f64; 4],
+    pub log_axes: [bool; 2],
+    pub reversed: [bool; 2],
+    pub y_break: Option<[f64; 5]>, // start, end, lower, gap, upper fractions
+}
+
+impl CurveProjection {
+    pub fn project(&self, [x, y]: [f64; 2]) -> Option<[f64; 2]> {
+        Some([
+            self.screen_x(self.axis_x(x)?),
+            self.screen_y(self.axis_y(y)?),
+        ])
+    }
+
+    pub fn axis_x(&self, x: f64) -> Option<f64> {
+        if self.log_axes[0] {
+            if x <= 0.0 {
+                return None;
+            }
+            Some(x.log10())
+        } else {
+            Some(x)
+        }
+    }
+
+    pub fn axis_y(&self, y: f64) -> Option<f64> {
+        if self.log_axes[1] {
+            (y > 0.).then(|| y.log10())
+        } else {
+            Some(y)
+        }
+    }
+
+    pub fn screen_x(&self, x: f64) -> f64 {
+        let [x_min, x_max, _, _] = self.domain;
+        let [left, _, width, _] = self.viewport;
+        let mut u = (x - x_min) / (x_max - x_min).max(1e-12);
+        if self.reversed[0] {
+            u = 1.0 - u;
+        }
+        left + u * width
+    }
+
+    pub fn screen_y(&self, y: f64) -> f64 {
+        let [_, _, y_min, y_max] = self.domain;
+        let [_, bottom, _, height] = self.viewport;
+        let mut v = if let Some([start, end, lower, gap, upper]) = self.y_break {
+            if y <= start {
+                lower * ((y - y_min) / (start - y_min).max(1e-12))
+            } else if y >= end {
+                lower + gap + upper * ((y - end) / (y_max - end).max(1e-12))
+            } else {
+                lower + gap * ((y - start) / (end - start).max(1e-12))
+            }
+        } else {
+            (y - y_min) / (y_max - y_min).max(1e-12)
+        };
+        if self.reversed[1] {
+            v = 1.0 - v;
+        }
+        bottom - v * height
+    }
+}
+
 impl Projection {
+    pub fn map_points(&self, points: &[[f64; 2]], from_screen: bool) -> Vec<Option<[f64; 2]>> {
+        points
+            .iter()
+            .map(|&point| self.map(point, from_screen))
+            .collect()
+    }
+
+    pub fn scan_points(&self, points: &[[f64; 2]]) -> Vec<Option<[f64; 2]>> {
+        let minima = [
+            self.log_x.then(|| 10_f64.powf(self.domain[0])),
+            self.log_y.then(|| 10_f64.powf(self.domain[2])),
+        ];
+        points
+            .iter()
+            .map(|&point| {
+                let clamped = std::array::from_fn(|axis| match minima[axis] {
+                    Some(low) if point[axis] < low => low,
+                    _ => point[axis],
+                });
+                self.map(clamped, false)
+            })
+            .collect()
+    }
+
+    /// The screen-space gap to subtract from the Qt Scan path's view clip.
+    pub fn scan_gap(&self) -> Option<[[f64; 2]; 2]> {
+        let broken = self.y_break.as_ref()?;
+        let [left, top, width, height] = self.rect;
+        let lower = broken.lower_fraction;
+        let gap = broken.gap_fraction;
+        let (start, end) = if self.reverse_y {
+            (lower, lower + gap)
+        } else {
+            let lower = 1. - lower;
+            (lower - gap, lower)
+        };
+        Some([
+            [left, top + start * height],
+            [left + width, top + end * height],
+        ])
+    }
+
     pub fn validate(&self) -> Result<(), crate::Error> {
         let [_, _, w, h] = self.rect;
         let [x0, x1, y0, y1] = self.domain;
@@ -182,6 +293,25 @@ pub fn series_identity(graph: &str, series: &Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn curve_projection_maps_break_gaps_and_filters_logarithmic_points() {
+        let mut plan = CurveProjection {
+            viewport: [10., 100., 200., 80.],
+            domain: [0., 10., 0., 10.],
+            log_axes: [false, false],
+            reversed: [true, false],
+            y_break: Some([2., 8., 0.25, 0.25, 0.5]),
+        };
+        assert_eq!(plan.project([10., 5.]), Some([10., 70.]));
+        assert_eq!(plan.project([5., 9.]), Some([110., 40.]));
+        plan.y_break = None;
+        plan.domain = [0., 2., 0., 2.];
+        plan.log_axes = [true, true];
+        assert_eq!(plan.project([0., 10.]), None);
+        assert_eq!(plan.project([10., f64::NAN]), None);
+        assert_eq!(plan.project([10., 100.]), Some([110., 20.]));
+    }
     #[test]
     fn reversible_log_reverse_and_large_origins() {
         for logarithmic in [false, true] {
@@ -223,6 +353,22 @@ mod tests {
             let back = p.map(p.map(xy, false).unwrap(), true).unwrap();
             assert!((back[1] - y).abs() < 1e-10);
         }
+    }
+    #[test]
+    fn scan_projection_clamps_to_log_origin_and_returns_the_reverse_gap() {
+        let mut projection: Projection = serde_json::from_value(serde_json::json!({
+            "rect": [10, 20, 100, 200], "domain": [1, 3, 0, 100], "log_x": true,
+            "y_break": {"start": 10, "end": 90, "lower_fraction": 0.25, "gap_fraction": 0.125}
+        }))
+        .unwrap();
+        projection.validate().unwrap();
+        assert_eq!(
+            projection.scan_points(&[[-9., 0.], [0., 100.], [99., 50.]]),
+            [Some([10., 220.]), Some([10., 20.]), None]
+        );
+        assert_eq!(projection.scan_gap(), Some([[10., 145.], [110., 170.]]));
+        projection.reverse_y = true;
+        assert_eq!(projection.scan_gap(), Some([[10., 70.], [110., 95.]]));
     }
     #[test]
     fn identity_survives_rename() {

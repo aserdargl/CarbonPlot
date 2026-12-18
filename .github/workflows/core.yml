@@ -1,0 +1,19 @@
+name: CarbonPlot core
+on:
+  push:
+    branches: [master]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  rust:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --locked -p carbonplot-core -p carbonplot-qt-codec
+      - run: cargo run --locked -p carbonplot-core --example xy
+      - run: cargo check --locked --manifest-path tools/headless_2d/Cargo.toml --example oscillations

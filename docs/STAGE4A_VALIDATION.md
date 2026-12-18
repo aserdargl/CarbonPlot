@@ -58,8 +58,9 @@ Makinenin Python'u ve Datenburg `.venv/Scripts/python.exe`, ayrı `-I`
 süreçlerinde **CPython 3.14.10**, MSC v.1944, AMD64 olarak doğrulandı.
 Datenburg pyvenv.cfg'deki 3.14.0 oluşturma kaydı güncel runtime değildir.
 
-Maturin kurulu değildi; wheel üretilmedi. scripts/build_py.ps1 cargo ile
-debug/release DLL derleyip **target/python/carbonplot_native.pyd** üretir.
+Maturin kurulu değildi; wheel üretilmedi. Windows'ta `scripts/build_py.ps1`
+debug/release DLL derleyip
+`C:/test/test_carbonplot/temp_test_x/python_native_x/carbonplot_native.pyd` üretir.
 PyO3 abi3-py310 etkindir; yalnız mevcut CPython 3.14.10'da test edildi.
 NumPy runtime dependency'sidir; başka sürümlerde uyumluluk iddiası yoktur.
 pyproject.toml maturin wheel üretimine hazırdır. extension-module özelliği
@@ -67,9 +68,10 @@ wheel/.pyd build'ine özeldir; workspace testleri normal Python link'i kullanır
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build_py.ps1
-python -m venv --system-site-packages target/py-env
-target/py-env/Scripts/python -m pip install pytest
-target/py-env/Scripts/python -m pytest tests_py -q
+$venv = 'C:/test/test_carbonplot/temp_test_x/stage4_python_env_x'
+python -m venv --system-site-packages $venv
+& "$venv/Scripts/python.exe" -m pip install pytest==9.2.0
+& "$venv/Scripts/python.exe" -m pytest tests_py -q
 ```
 
 Yerel execution policy doğrudan .ps1 çağrısını reddetti; yalnız çağıran süreçte
@@ -111,12 +113,15 @@ core debug/release **10/10 × 1/2/4/8 worker** geçti. Golden değiştirilmedi.
 
 ## Mevcut Datenburg uzantısıyla karşılaştırma
 
-Oracle: D:/MySoftware/Datenburg/.venv/Lib/site-packages/datenburg_accel/
-datenburg_accel.cp314-win_amd64.pyd.
+Sabit karşılaştırma referansı
+`C:/test/test_carbonplot/test_assets/carbonplot/oracles/2026-11-14/datenburg_accel.cp314-win_amd64.pyd`.
+Farklı bir referans için `DATENBURG_EXTENSION` kullanılabilir.
 SHA-256: `685f7428e4308ab90546a78f65bcc2d75e3527aae230b8832864ab64d68a9b6c`.
 Seed **473**, 32 dizi, **2.713 karşılaştırma, sıfır fark**.
-Makine çıktısı target/stage4a_comparison.json; yeniden üretilebilir probe ve
-harness tests_py/comparison_probe.py ve tests_py/test_comparison.py'dir.
+Özgün makine çıktısı
+`C:/test/test_carbonplot/test_assets/legacy_validation_archives/stage4-comparisons/stage4a_comparison.json`
+altında. Sonraki Windows koşuları `C:/test/test_carbonplot/temp_test_x/python_comparison_x`
+altına yazar. Probe ve harness `tests_py/comparison_probe.py` ile `tests_py/test_comparison.py` dosyalarındadır.
 Oracle bulunmayan makinelerde yalnız bu test gerekçeli skip olur.
 
 JSON sonuçları parse/anahtar sıralama/tolerans uygulamadan tam string olarak

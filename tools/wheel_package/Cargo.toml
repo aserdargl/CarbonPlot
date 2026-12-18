@@ -1,0 +1,13 @@
+[package]
+name = "carbonplot-wheel-package"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+base64 = "=0.22.1"
+serde_json = "1"
+sha2 = "0.10"
+zip = { version = "=8.6.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }

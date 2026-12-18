@@ -10,7 +10,13 @@ serde_json float_roundtrip/arbitrary_precision/preserve_order/raw_value aynıdı
 
 ## Çalıştırma kanıtı
 
-CarbonPlot kökünden çalıştırıldı:
+Aşağıdaki kontroller CarbonPlot kökünden çalıştırıldı. Windows'ta tekrar
+çalıştırırken Cargo çıktı kökü ve sabit girdi için şu yolları kullanın.
+
+```powershell
+$env:CARGO_TARGET_DIR = 'C:/test/test_carbonplot/temp_test_x/cargo_equivalence_x'
+$inputs = 'C:/test/test_carbonplot/test_assets/carbonplot/stage3a/stage3a_inputs.json'
+```
 
 | Komut | Sonuç |
 |---|---|
@@ -21,8 +27,8 @@ CarbonPlot kökünden çalıştırıldı:
 | `cargo clippy -p carbonplot-core -- -D warnings` | PASS |
 | `cargo clippy -p carbonplot-core --all-targets -- -D warnings` | PASS |
 | `cargo fmt --check` | PASS |
-| `cargo run --locked --manifest-path tools/equivalence/Cargo.toml --bin stage3a -- target/stage3a_inputs.json` | Debug PASS; aşağıdaki çıktı |
-| `cargo run --locked --release --manifest-path tools/equivalence/Cargo.toml --bin stage3a -- target/stage3a_inputs.json` | Release PASS; aynı çıktı |
+| `cargo run --locked --manifest-path tools/equivalence/Cargo.toml --bin stage3a -- --pinned $inputs` | Debug PASS; aşağıdaki çıktı |
+| `cargo run --locked --release --manifest-path tools/equivalence/Cargo.toml --bin stage3a -- --pinned $inputs` | Release PASS; aynı çıktı |
 | `cargo run --locked --manifest-path tools/equivalence/Cargo.toml` | Aşama 2 regresyonu PASS; 108421 karşılaştırma grubu, fark yok |
 
 ```text

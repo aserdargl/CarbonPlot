@@ -12,6 +12,9 @@ mod original_navigation;
 mod original_picking;
 use carbonplot_core::{coordinates, labels, navigation, paint, picking};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+
+const PINNED_INPUT_SHA256: &str = "b19cb96e558d6f60e6224b868d204d0b44296eb513d77d62d539055c8bad6d4d";
 
 fn bits(p: Option<[f64; 2]>) -> Option<[u64; 2]> {
     p.map(|p| p.map(f64::to_bits))
@@ -32,12 +35,26 @@ fn value(s: &mut u64) -> f64 {
     (rng(s) % 200001) as f64 / 100. - 1000.
 }
 fn main() {
-    let inputs = std::env::args()
-        .nth(1)
-        .expect("path to generate_stage3a_inputs.py output");
-    let cases: Value = serde_json::from_str(&std::fs::read_to_string(inputs).unwrap()).unwrap();
+    let mut args = std::env::args_os().skip(1);
+    let first = args.next().expect("usage: stage3a [--pinned] INPUT.json");
+    let pinned = first == "--pinned";
+    let inputs = if pinned {
+        args.next().expect("missing pinned input path")
+    } else {
+        first
+    };
+    let bytes = std::fs::read(&inputs).expect("could not read Stage 3a inputs");
+    if pinned {
+        assert_eq!(
+            format!("{:x}", Sha256::digest(&bytes)),
+            PINNED_INPUT_SHA256,
+            "Stage 3a reference input SHA-256 differs"
+        );
+    }
+    let cases: Value = serde_json::from_slice(&bytes).unwrap();
+    let cases = cases.as_array().unwrap();
     let mut queries = 0;
-    for case in cases.as_array().unwrap() {
+    for case in cases {
         let req = &case["request"];
         let index = picking::PickIndex::new(req);
         let original = original_picking::PickIndex::new(req);
@@ -218,5 +235,5 @@ fn main() {
             expected.map(bounds)
         );
     }
-    println!("PASS: NumPy seed=413; 21 source-recipe datasets; {queries} indexed/original/scan queries; seed=0x434152424f4e0003; 2048 coordinate/navigation/identity/label/heatmap/marker/path/stamp rounds; 4 JSON error cases; zero bit/string/byte mismatches");
+    println!("PASS: {} picking datasets; {queries} indexed/original/scan queries; seed=0x434152424f4e0003; 2048 coordinate/navigation/identity/label/heatmap/marker/path/stamp rounds; 4 JSON error cases; zero bit/string/byte mismatches", cases.len());
 }

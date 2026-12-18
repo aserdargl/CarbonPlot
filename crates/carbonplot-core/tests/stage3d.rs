@@ -329,6 +329,52 @@ fn retained_main_delegates_geometry_pick_style_and_revisions() {
         )
         .unwrap();
     assert!(key.is_some());
+    let mut screen = json!({"opaque":true,"width":400,"height":300,"dpr":1.25,"_legend_order":[]});
+    let first = l
+        .main_plot_navigation_frame(screen.clone(), json!(domain), None, false, false)
+        .unwrap();
+    let repeated = l
+        .main_plot_navigation_frame(
+            screen.clone(),
+            json!(domain),
+            Some(first.frame.clone()),
+            false,
+            true,
+        )
+        .unwrap();
+    assert!(repeated.reuse && !repeated.preproject);
+    let inspected = l
+        .main_plot_navigation_frame(
+            screen.clone(),
+            json!(domain),
+            Some(first.frame.clone()),
+            true,
+            true,
+        )
+        .unwrap();
+    assert!(!inspected.reuse && !inspected.preproject);
+    let panned = l
+        .main_plot_navigation_frame(
+            screen.clone(),
+            json!([1., 3., 0., 4.]),
+            Some(first.frame.clone()),
+            false,
+            true,
+        )
+        .unwrap();
+    assert!(!panned.reuse && panned.preproject);
+    screen["_legend_order"] = json!(["A"]);
+    let reordered = l
+        .main_plot_navigation_frame(
+            screen.clone(),
+            json!(domain),
+            Some(first.frame.clone()),
+            false,
+            true,
+        )
+        .unwrap();
+    assert!(!reordered.reuse && !reordered.preproject);
+    assert_eq!(reordered.data, first.data);
     let changed = l
         .main_plot_style(
             json!({"plot_type":2,"grid_visible":false}),
@@ -348,6 +394,17 @@ fn retained_main_delegates_geometry_pick_style_and_revisions() {
         .unwrap(),
         key
     );
+    let renamed = l
+        .main_plot_navigation_frame(
+            screen,
+            json!(domain),
+            Some(reordered.frame.clone()),
+            false,
+            true,
+        )
+        .unwrap();
+    assert_ne!(renamed.frame, reordered.frame);
+    assert_eq!(renamed.data, reordered.data);
     let mut replacement = request.clone();
     replacement["entries"][0]["x"] = json!([]);
     replacement["entries"][0]["y"] = json!([]);

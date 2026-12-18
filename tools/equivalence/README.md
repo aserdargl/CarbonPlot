@@ -1,17 +1,48 @@
+# API sözleşmesi envanteri
+
+Bu sayfadaki Cargo komutlarını Windows'ta çalıştırmadan önce aynı PowerShell oturumunda test önbelleği yolunu ayarlayın.
+
+```powershell
+$env:CARGO_TARGET_DIR = 'C:/test/test_carbonplot/temp_test_x/cargo_equivalence_x'
+```
+
+CarbonPlot kökünden envanteri yazmadan doğrulamak için:
+
+```powershell
+cargo run --locked --manifest-path tools/equivalence/Cargo.toml --bin extract_py_contract -- --check
+```
+
+`--check` kaldırıldığında araç `docs/API_CONTRACT.md` içindeki imzalardan
+`tests_py/api_contract.json` dosyasını üretir.
+
+Sabit Datenburg kaynaklarının SHA-256 özeti ve aktarılan işlev gövdeleri için:
+
+```powershell
+$frozen = 'C:/test/test_carbonplot/test_assets/carbonplot/source-provenance/datenburg-aa3fa7d'
+cargo run --locked --manifest-path tools/equivalence/Cargo.toml --bin check_py_sources -- "$frozen/rust/datenburg_accel/src" 'C:/test/test_carbonplot/test_assets/carbonplot/source-provenance/carbonplot-38f412f'
+```
+
+Datenburg kaynakları ilk aktarımın `aa3fa7d` revizyonundan alınabilir. İsteğe
+bağlı CarbonPlot kökü, örneğin `38f412f` aktarım revizyonunun bir kaynak kopyası
+olabilir. Argüman verilmezse araç güncel CarbonPlot kaynaklarını karşılaştırır.
+
 # Aşama 3c-1
 
 CarbonPlot kökünden:
 
 ```powershell
-python tools/equivalence/extract_stage3c1.py --check
+$frozen = 'C:/test/test_carbonplot/test_assets/carbonplot/source-provenance/datenburg-0779099/rust/datenburg_accel/src'
+$output = 'C:/test/test_carbonplot/temp_test_x/carbonplot-stage3c1-sources_x'
+cargo run --locked --manifest-path tools/equivalence/Cargo.toml --bin extract_stage3c1 -- $frozen $output --write
+cargo run --locked --manifest-path tools/equivalence/Cargo.toml --bin extract_stage3c1 -- $frozen $output --check
 cargo run --locked --manifest-path tools/equivalence/Cargo.toml --bin stage3c1
 cargo run --locked --release --manifest-path tools/equivalence/Cargo.toml --bin stage3c1
 ```
 
 İki Rust ve beş Python kaynak SHA-256'sı sabittir. Extraction `--check`
 dosya yazmadan production ve orijinal oracle gövdelerini, yalnız belgelenmiş
-sınır dönüşümleri ve rustfmt farklarıyla kontrol eder. `--check` olmadan
-yalnız CarbonPlot'taki bu kaynak kopyalarını üretir; frozen fixture'a yazmaz.
+sınır dönüşümleri ve rustfmt farklarıyla kontrol eder. `--write` belirtilen
+çıktı kökünde kaynak kopyaları üretir.
 Standalone orijinal saf Scene3D/GPU kodu 1/2/4/8 worker ile gerçek core
 dependency'sinin JSON, RGBA, pick, binary ve hata sonuçlarıyla karşılaştırılır.
 Golden ayrı core testindedir; kaynak Python/Qt hostu import edilmez/derlenmez.
@@ -26,7 +57,8 @@ komut çalıştırmaz ve hiçbir dosya yazmaz.
 CarbonPlot kökünde:
 
 ```powershell
-python tools/equivalence/verify_sources.py
+$frozen = 'C:/test/test_carbonplot/test_assets/carbonplot/source-provenance/datenburg-aa3fa7d'
+cargo run --locked --manifest-path tools/equivalence/Cargo.toml --bin verify_sources -- $frozen
 cargo run --locked --manifest-path tools/equivalence/Cargo.toml
 cargo run --locked --release --manifest-path tools/equivalence/Cargo.toml
 ```
@@ -48,33 +80,41 @@ Ayrıntılı sonuç ve sınırlar: [STAGE2_VALIDATION.md](../../docs/STAGE2_VALI
 CarbonPlot kökünde:
 
 ```powershell
-python tools/equivalence/extract_stage3a.py --check
-python tools/equivalence/generate_stage3a_inputs.py
-cargo run --locked --manifest-path tools/equivalence/Cargo.toml --bin stage3a -- target/stage3a_inputs.json
-cargo run --locked --release --manifest-path tools/equivalence/Cargo.toml --bin stage3a -- target/stage3a_inputs.json
+$frozen = 'C:/test/test_carbonplot/test_assets/carbonplot/source-provenance/datenburg-aa3fa7d/rust/datenburg_accel/src'
+$output = 'C:/test/test_carbonplot/temp_test_x/carbonplot-stage3a-sources_x'
+cargo run --locked --manifest-path tools/equivalence/Cargo.toml --bin extract_stage3a -- $frozen $output --write
+cargo run --locked --manifest-path tools/equivalence/Cargo.toml --bin extract_stage3a -- $frozen $output --check
+$inputs = 'C:/test/test_carbonplot/test_assets/carbonplot/stage3a/stage3a_inputs.json'
+cargo run --locked --manifest-path tools/equivalence/Cargo.toml --bin stage3a -- --pinned $inputs
+cargo run --locked --release --manifest-path tools/equivalence/Cargo.toml --bin stage3a -- --pinned $inputs
 ```
 
-NumPy 2.5.4 ile özgün picking testinin default_rng(413) tarifini kullanır.
-Geçici girdiler `target/` altındadır; frozen fixture yazılmaz. Diğer modüller için
+Sabit JSON, NumPy 2.5.4 ile özgün picking testinin `default_rng(413)` tarifinden
+üretilen 21 veri kümesini ve 2079 sorguyu içerir. Rust aracı `--pinned` ile
+kaynak dosyasının SHA-256 özetini doğrular. Diğer modüller için
 xorshift64 tohumu `0x434152424f4e0003`. Oracle kaynak dilimleri, sınır değişiklikleri
 ve kapsam: [STAGE3A_VALIDATION.md](../../docs/STAGE3A_VALIDATION.md).
-`extract_stage3a.py` argümansız yalnız CarbonPlot içindeki kopyaları yeniden yazar;
-`--check` kaynak hash'lerini ve rustfmt sonrası beklenen içeriği salt okunur doğrular.
+`extract_stage3a` sabit girdi dizininden kaynak özetlerini ve rustfmt sonrası
+içeriği doğrular. `--write` ile geçmiş kesitleri ayrı bir çıktı kökünde üretir.
+Güncel üretim kodu ilk aktarımın kesitlerinden farklı olabilir.
 Varsayılan Cargo binary'si önceki Aşama 2 karşılaştırması olarak korunur.
 # Aşama 3b
 
 CarbonPlot kökünden:
 
 ```powershell
-python -X utf8 tools/equivalence/extract_stage3b.py --check
+$frozen = 'C:/test/test_carbonplot/test_assets/carbonplot/source-provenance/datenburg-aa3fa7d/rust/datenburg_accel/src'
+$output = 'C:/test/test_carbonplot/temp_test_x/carbonplot-stage3b-sources_x'
+cargo run --locked --manifest-path tools/equivalence/Cargo.toml --bin extract_stage3b -- $frozen $output --write
+cargo run --locked --manifest-path tools/equivalence/Cargo.toml --bin extract_stage3b -- $frozen $output --check
 cargo run --locked --manifest-path tools/equivalence/Cargo.toml --bin stage3b
 cargo run --locked --release --manifest-path tools/equivalence/Cargo.toml --bin stage3b
 ```
 
-Kaynak kod/hash/satır dilimleri ve sınır dönüşümleri reproducible extraction
-ile doğrulanır. `--check` dosya yazmaz. Üretim kopyalarını yeniden üretmek için
-aynı komutta `--check` kaldırılır; yalnız CarbonPlot altına yazar.
-Ara taşıma adımları: parser→analysis, grid→axes, helpers→main; her adımın
+Rust komutu kaynak özetlerini, satır dilimlerini ve sınır dönüşümlerini doğrular.
+`--check` karşılaştırır, `--write` belirtilen köke yazar. Üretim için varsayılan
+seçim `all`. Ara adımlar `parser`, `analysis`, `grid`, `axes`, `helpers`
+ve `main` adlarıyla seçilebilir. Her adımın
 ardından `cargo test -p carbonplot-core` çalıştırılır.
 Raw probe'lar production kaynak kopyalarının private f64 alanlarını gözler;
 public API'ler gerçek core dependency'sinden ayrıca karşılaştırılır.
@@ -87,7 +127,10 @@ Kanıt ve sınırlar: `docs/STAGE3B_VALIDATION.md`.
 CarbonPlot kökünden:
 
 ```powershell
-python tools/equivalence/extract_stage3c2.py --check
+$frozen = 'C:/test/test_carbonplot/test_assets/carbonplot/source-provenance/datenburg-0779099/rust/datenburg_accel/src'
+$output = 'C:/test/test_carbonplot/temp_test_x/carbonplot-stage3c2-sources_x'
+cargo run --locked --manifest-path tools/equivalence/Cargo.toml --bin extract_stage3c2 -- $frozen $output --write
+cargo run --locked --manifest-path tools/equivalence/Cargo.toml --bin extract_stage3c2 -- $frozen $output --check
 cargo run --locked --manifest-path tools/equivalence/Cargo.toml --bin stage3c2
 cargo run --locked --release --manifest-path tools/equivalence/Cargo.toml --bin stage3c2
 ```
@@ -104,7 +147,10 @@ Kapsam ve sonuç: `docs/STAGE3C2_VALIDATION.md`.
 Run from the CarbonPlot root:
 
 ```powershell
-python tools/equivalence/extract_stage3d.py --check
+$frozen = 'C:/test/test_carbonplot/test_assets/carbonplot/source-provenance/datenburg-aa3fa7d/rust/datenburg_accel/src'
+$output = 'C:/test/test_carbonplot/temp_test_x/carbonplot-stage3d-sources_x'
+cargo run --locked --manifest-path tools/equivalence/Cargo.toml --bin extract_stage3d -- $frozen $output --write
+cargo run --locked --manifest-path tools/equivalence/Cargo.toml --bin extract_stage3d -- $frozen $output --check
 cargo run --locked --manifest-path tools/equivalence/Cargo.toml --bin stage3d
 cargo run --locked --release --manifest-path tools/equivalence/Cargo.toml --bin stage3d
 ```
@@ -115,3 +161,15 @@ slices under CarbonPlot, compares complete JSON strings and error text, and
 checks atomic rejection and snapshot/restore round-trips. Core-dependent
 kernels were verified in earlier stages. Python/Qt transport and UI are not
 compiled. See docs/STAGE3D_VALIDATION.md for scope and limits.
+
+# Stage 4b
+
+```powershell
+$frozen = 'C:/test/test_carbonplot/test_assets/carbonplot/source-provenance/datenburg-0779099/rust/datenburg_accel/src'
+$output = 'C:/test/test_carbonplot/temp_test_x/carbonplot-stage4b-sources_x'
+cargo run --locked --manifest-path tools/equivalence/Cargo.toml --bin extract_stage4b -- $frozen $output --write
+cargo run --locked --manifest-path tools/equivalence/Cargo.toml --bin extract_stage4b -- $frozen $output --check
+```
+
+The extractor verifies frozen source hashes and regenerates the codec and its
+reference source in the specified output directory.

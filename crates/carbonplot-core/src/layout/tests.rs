@@ -6,6 +6,172 @@ mod tests {
     use super::*;
 
     #[test]
+    fn series_change_invalidates_source_and_destination_but_not_an_unrelated_panel() {
+        let mut core = LayoutCore::new();
+        core.enable_panels(true).unwrap();
+        core.add_panel().unwrap();
+        let mut state = core.panel_state().unwrap();
+        let ids: Vec<_> = state["panels"].as_array().unwrap().iter()
+            .map(|panel| panel["id"].as_str().unwrap().to_owned()).collect();
+        state["active"] = Value::from(ids[0].clone());
+        state["panels"][0]["recipe"]["manual_series"] = serde_json::json!([{
+            "name": "Signal", "x_sheet": "s", "y_sheet": "s",
+            "x_range": [0, 0, 1, 0], "y_range": [0, 1, 1, 1],
+        }]);
+        core.restore_panel_settings(&state.to_string()).unwrap();
+        let request = serde_json::json!({
+            "target": ids[1], "indices": [0], "source_definitions": [], "target_definitions": [],
+            "sheet_cells": {"s": [["1", "10"], ["2", "20"]]}, "lang": "EN",
+        });
+        let change = core.workbook_series_change("assign_series", request).unwrap();
+        assert_eq!(change["invalidated"], serde_json::json!([ids[0], ids[1]]));
+        assert_eq!(change["state"]["panels"][2], state["panels"][2]);
+        assert_eq!(change["changed"], true);
+        assert_eq!(change["state"], core.panel_state().unwrap());
+    }
+
+    #[test]
+    fn panel_refresh_keeps_analysis_and_scene_freshness_independent() {
+        let mut core = LayoutCore::new();
+        let mut analyzed = HashMap::new();
+        let mut rendered = HashMap::new();
+        assert!(core.workbook_panel_refresh_plan(1, &analyzed, &rendered).unwrap().is_empty());
+        core.enable_panels(true).unwrap();
+        let pending = core.workbook_panel_refresh_plan(1, &analyzed, &rendered).unwrap();
+        let [(id, Some(signature))] = pending.as_slice() else {
+            panic!("one inactive panel should need its first render");
+        };
+        assert_ne!(id, &core.document.active);
+        rendered.insert(id.clone(), (1, signature.clone()));
+        assert_eq!(
+            core.workbook_panel_refresh_plan(1, &analyzed, &rendered).unwrap(),
+            vec![(id.clone(), None)]
+        );
+        analyzed.insert(id.clone(), 1);
+        assert!(core.workbook_panel_refresh_plan(1, &analyzed, &rendered).unwrap().is_empty());
+        assert_eq!(core.workbook_panel_refresh_plan(2, &analyzed, &rendered).unwrap(), pending);
+        core.document.panels.iter_mut().find(|panel| &panel.id == id).unwrap().recipe.x_title =
+            "New title".into();
+        let changed = core.workbook_panel_refresh_plan(1, &analyzed, &rendered).unwrap();
+        assert_eq!(changed[0].0, *id);
+        assert_ne!(changed[0].1.as_ref(), Some(signature));
+    }
+
+    #[test]
+    fn linked_navigation_rolls_back_both_axes_when_one_range_is_invalid() {
+        let mut core = LayoutCore::new();
+        let state = core.panel_state().unwrap();
+        let panel = state["active"].as_str().unwrap();
+        for axis in ["x", "y"] {
+            core.panel_action(serde_json::json!({
+                "action": "workbook_axis_pools",
+                "request": {"assign": {"axis": axis, "pool": "A", "panels": [panel]}},
+            }))
+            .unwrap();
+        }
+        let before = core.panel_state().unwrap();
+        let mut request = serde_json::json!({
+            "panel": panel, "previous": [0., 10., 0., 20.], "automatic": [0., 10., 0., 20.],
+            "local": null, "bounds": [1., 8., 5., 2.], "linked": [true, true],
+            "basis": [{"logarithmic": false, "unit": "s"}, null],
+        });
+        assert!(core.navigate_workbook_axis_pools(request.clone()).is_err());
+        assert_eq!(core.panel_state().unwrap(), before);
+
+        request["bounds"] = serde_json::json!([1., 8., 2., 5.]);
+        let result = core.navigate_workbook_axis_pools(request.clone()).unwrap();
+        assert!(result["bounds"].is_null());
+        assert_eq!(result["state"]["axis_pools"]["x"]["A"]["bounds"], serde_json::json!([1., 8.]));
+        assert_eq!(result["state"]["axis_pools"]["y"]["A"]["bounds"], serde_json::json!([2., 5.]));
+
+        request["bounds"] = serde_json::Value::Null;
+        let result = core.navigate_workbook_axis_pools(request).unwrap();
+        assert!(result["state"]["axis_pools"]["x"]["A"]["bounds"].is_null());
+        assert!(result["state"]["axis_pools"]["y"]["A"]["bounds"].is_null());
+    }
+
+    #[test]
+    fn panel_export_preserves_gaps_and_unused_grid_cells() {
+        let core = LayoutCore::new();
+        let (cell, extent, transforms) =
+            core.panel_export_plan([2, 3], 5, &[[320, 210, 0, 0], [800, 350, 1, 2]]);
+        assert_eq!(cell, [800, 420]);
+        assert_eq!(extent, [2410, 845]);
+        assert_eq!(transforms, [(0, 0, 2.5, 2.), (1610, 425, 1., 1.2)]);
+    }
+
+    #[test]
+    fn workbook_export_uses_only_selected_panels_when_grid_is_disabled() {
+        let core = LayoutCore::new();
+        let panels = [
+            ("plot2".into(), 1200, 900, Some([1, 0])),
+            ("plot1".into(), 320, 210, Some([0, 0])),
+        ];
+        let (order, (cell, extent, transforms)) = core
+            .workbook_panel_export_plan([1, 1], 5, false, Some("plot1"), &panels)
+            .unwrap();
+        assert_eq!(order, [1]);
+        assert_eq!(cell, [640, 420]);
+        assert_eq!(extent, cell);
+        assert_eq!(transforms, [(0, 0, 2.0, 2.0)]);
+
+        let (order, (_, extent, transforms)) = core
+            .workbook_panel_export_plan([2, 2], 5, true, Some("plot1"), &panels)
+            .unwrap();
+        assert_eq!(order, [0, 1]);
+        assert_eq!(extent, [2405, 1805]);
+        assert_eq!(transforms[0], (0, 905, 1.0, 1.0));
+        assert_eq!((transforms[1].0, transforms[1].1), (0, 0));
+    }
+
+    #[test]
+    fn restored_panel_style_follows_bindings_and_preserves_unspecified_settings() {
+        let core = LayoutCore::new();
+        let recipe = serde_json::json!({
+            "chart_type": "contour", "x_title": "", "y_title": "Saved title", "show_grid": false,
+        });
+        let saved = serde_json::json!({
+            "chart_type": "line_markers", "plot_edit": {
+                "config": {"grid_visible": true, "grid_minor_visible": true},
+                "series": [{"color": "red"}, {"color": "blue"}],
+                "binding_keys": ["first", "second"],
+            }
+        });
+        let updated = core.restore_panel_style(
+            &saved, &recipe, ["Suggested X".into(), "Suggested Y".into()],
+            &["second".into(), "new".into(), "first".into()],
+        ).unwrap();
+        assert_eq!(updated, serde_json::json!({
+            "config": {"x_axis_label": "Suggested X", "y_axis_label": "Saved title",
+                       "grid_visible": false, "grid_major_visible": false, "plot_type": 17},
+            "series": [{"color": "blue"}, {}, {"color": "red"}],
+        }));
+    }
+
+    #[test]
+    fn plot_edit_styles_follow_binding_identity_and_keep_legacy_positions() {
+        let core = LayoutCore::new();
+        let palette = ["#112233".into(), "#445566".into()];
+        let ids = ["id-1".into(), "id-2".into(), "id-3".into()];
+        let first = serde_json::json!({"width": 3});
+        let replacement = serde_json::json!({"dash": [2, 5]});
+        let third = serde_json::json!({"opacity": 75});
+        let saved = [first.clone(), replacement.clone(), third.clone()];
+        let bindings = ["shared".into(), "shared".into(), "other".into()];
+        let current = ["other".into(), "shared".into(), "missing".into()];
+        assert_eq!(
+            core.plot_edit_styles(&saved, &[], &bindings, &current, &ids, &palette)
+                .unwrap(),
+            [third, replacement, serde_json::json!({})]
+        );
+        let older = core.plot_edit_styles(&saved[..1], &[], &[], &[], &ids, &palette).unwrap();
+        assert_eq!(older[0], first);
+        assert_eq!(older[1]["color"], "#445566");
+        assert_eq!(older[1]["marker"]["shape"], "square");
+        assert_eq!(older[2]["marker"]["count"], 120);
+    }
+
+    #[test]
     fn shared_horizontal_changes_only_explicitly_inherited_series() {
         let state: SeriesBindings = serde_json::from_value(serde_json::json!({
             "shared_x": {"sheet": "s", "range": [0,0,1,0]},

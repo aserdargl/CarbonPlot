@@ -14,6 +14,194 @@ use std::collections::HashMap;
 
 type V3 = [f64; 3];
 
+pub fn series_style<'a>(
+    shape: &'a str,
+    logical_size: [f64; 2],
+    alpha: u8,
+    accents: &[[u8; 3]],
+    ratio: f64,
+) -> (&'a str, [f64; 2], Vec<[u8; 4]>) {
+    let shape = if shape == "none" { "circle" } else { shape };
+    let size = logical_size.map(|value| value * ratio);
+    let shades = accents.iter().map(|&[r, g, b]| [r, g, b, alpha]).collect();
+    (shape, size, shades)
+}
+
+pub fn xyz_mode(plot_type: Option<i64>) -> &'static str {
+    match plot_type {
+        Some(0) => "lines",
+        Some(1) => "points",
+        Some(12) => "wireframe",
+        _ => "line_points",
+    }
+}
+
+/// Preserve source slots, including invalid and missing samples, when preparing a polyline.
+pub fn indexed_xyz_slots(rows: &[(isize, bool)]) -> Result<Vec<Option<usize>>, &'static str> {
+    let mut slots = Vec::new();
+    let last = rows.iter().map(|(source, _)| *source).max().unwrap_or(-1);
+    let count = if last < 0 { 0 } else { last as usize + 1 };
+    slots
+        .try_reserve_exact(count)
+        .map_err(|_| "XYZ source indices exceed the available storage")?;
+    slots.resize(count, None);
+    for (index, &(source, valid)) in rows.iter().enumerate() {
+        if !valid {
+            continue;
+        }
+        let slot = if source < 0 {
+            count.checked_sub(source.unsigned_abs())
+        } else {
+            Some(source as usize)
+        };
+        let slot = slot
+            .and_then(|slot| slots.get_mut(slot))
+            .ok_or("XYZ source index is outside the series")?;
+        *slot = Some(index);
+    }
+    Ok(slots)
+}
+
+#[cfg(test)]
+#[test]
+fn xyz_slots_keep_gaps_and_use_the_last_valid_duplicate() {
+    assert_eq!(
+        indexed_xyz_slots(&[(2, true), (0, true), (2, false), (2, true), (5, false)]),
+        Ok(vec![Some(1), None, Some(3), None, None, None]),
+    );
+}
+
+pub fn matrix_axis_limit_offsets(
+    numeric: [bool; 2],
+    manual_view: bool,
+    linked: [bool; 2],
+) -> Option<[Option<usize>; 2]> {
+    let offsets = std::array::from_fn(|axis| {
+        (numeric[axis] && (manual_view || linked[axis])).then_some(axis * 2)
+    });
+    offsets.iter().any(Option::is_some).then_some(offsets)
+}
+
+/// Project an axis value using the reciprocal clip W stored at each endpoint.
+pub fn project_category_tick(
+    start: [f64; 4],
+    end: [f64; 4],
+    [low, high]: [f64; 2],
+    value: f64,
+) -> Result<Option<[f64; 2]>, &'static str> {
+    if !(low <= value && value <= high) {
+        return Ok(None);
+    }
+    if high == low {
+        return Err("float division by zero");
+    }
+    let t = (value - low) / (high - low);
+    let w = (1. - t) * end[3] + t * start[3];
+    if w == 0. {
+        return Err("float division by zero");
+    }
+    let s = t * start[3] / w;
+    Ok(Some(std::array::from_fn(|i| start[i] + s * (end[i] - start[i]))))
+}
+
+/// Keep major ticks first, suppressing minor ticks within 45 logical pixels of a painted tick.
+pub fn visible_axis_ticks(ticks: &[([f64; 2], bool)], ratio: f64) -> Vec<(usize, [f64; 2])> {
+    let mut visible = Vec::<(usize, [f64; 2])>::new();
+    for minor in [false, true] {
+        for (index, &(pixel, is_minor)) in ticks.iter().enumerate() {
+            if minor != is_minor {
+                continue;
+            }
+            let point = [pixel[0] / ratio, pixel[1] / ratio];
+            if minor && visible.iter().any(|(_, other)| {
+                (point[0] - other[0]).abs() + (point[1] - other[1]).abs() < 45.
+            }) {
+                continue;
+            }
+            visible.push((index, point));
+        }
+    }
+    visible
+}
+
+pub fn colorbar_layout(
+    size: [f64; 2],
+    widest_label: f64,
+    label_count: usize,
+) -> (f64, [f64; 4], Vec<f64>) {
+    let height = (size[1] - 165.).max(50.);
+    let label_width = widest_label.ceil() + 3.;
+    let bar = [size[0] - label_width - 29., 70., 12., height];
+    let ticks = (0..label_count)
+        .map(|i| (70. + height) - height * i as f64 / 4.)
+        .collect();
+    (label_width, bar, ticks)
+}
+
+fn axis_tick_label_distance(font_height: f64) -> f64 {
+    (font_height / 2. + 3.).max(15.)
+}
+
+pub fn axis_tick_label_box(
+    vertical: bool,
+    [x, y]: [f64; 2],
+    normal: [f64; 2],
+    [text_width, font_height]: [f64; 2],
+) -> ([f64; 4], bool) {
+    let width = (text_width + 6.).max(60.);
+    let height = font_height + 2.;
+    let right_aligned = vertical && normal[0] < -0.65;
+    let [left, top] = if right_aligned {
+        [x - width - 10., y - height / 2.]
+    } else {
+        let distance = axis_tick_label_distance(font_height);
+        [
+            x + normal[0] * distance - width / 2.,
+            y + normal[1] * distance - height / 2.,
+        ]
+    };
+    ([left, top, width, height], right_aligned)
+}
+
+pub fn axis_title_placement(
+    vertical: bool,
+    center: [f64; 2],
+    normal: [f64; 2],
+    gap: f64,
+    [tick_width, tick_height]: [f64; 2],
+    refined_title: Option<[f64; 2]>,
+) -> ([f64; 2], f64) {
+    let mut distance: f64 = if vertical { 75. } else { 36. };
+    let mut width: f64 = 170.;
+    if let Some([title_width, title_height]) = refined_title {
+        width = width.max(title_width + 6.);
+        if !vertical {
+            let clearance = axis_tick_label_distance(tick_height)
+                + (normal[0].abs() * (tick_width + title_width)
+                    + normal[1].abs() * (tick_height + title_height))
+                    / 2.;
+            distance = distance.max(clearance + 4.);
+        }
+    }
+    let distance = distance + gap - 2.;
+    (std::array::from_fn(|i| center[i] + normal[i] * distance), width)
+}
+
+pub fn fit_axis_title(
+    vertical: bool,
+    mut center: [f64; 2],
+    title_width: f64,
+    canvas_size: [f64; 2],
+) -> [f64; 2] {
+    if title_width > 170. {
+        let axis = usize::from(vertical);
+        let span = canvas_size[axis];
+        let half = span.min(title_width) / 2.;
+        center[axis] = center[axis].min(span - half).max(half);
+    }
+    center
+}
+
 /// One physical raster budget for screen DPI, vector embedding and interaction.
 pub fn raster_plan(
     width: f64,

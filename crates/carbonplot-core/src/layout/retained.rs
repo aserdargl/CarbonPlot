@@ -13,6 +13,7 @@ impl LayoutCore {
         let result = crate::main_plot::prepare(&request).map_err(message)?;
         self.main_pick_index = None;
         self.main_ordered_line = false;
+        self.main_xyz = None;
         self.main_request = Some(request);
         self.main_result = Some(result.clone());
         Ok(result)
@@ -49,6 +50,7 @@ impl LayoutCore {
             .collect();
         self.main_paths = paths;
         self.main_ordered_line = false;
+        self.main_xyz = None;
         self.main_pick_index = if result["result"]["main_scene"]["native_points"] == true {
             crate::picking::PickIndex::new(&request)
         } else {
@@ -68,9 +70,37 @@ impl LayoutCore {
         self.main_paths = vec![points.iter().copied().map(Some).collect()];
         self.main_tile_indices = vec![crate::paint::PathTileIndex::new(&self.main_paths[0])];
         self.main_ordered_line = true;
+        self.main_xyz = None;
         self.main_request = Some(request);
         self.main_result = Some(result.clone());
         Ok(result)
+    }
+
+    /// Keep coordinate buffers shared with inspection and 3D scene construction.
+    pub fn main_plot_retained_xyz(
+        &mut self,
+        request: Value,
+        sources: Vec<points::XyzSamples>,
+    ) -> Result<Value> {
+        if crate::view_transform::ViewTransform::from_config(&request["config"]).active() {
+            return Err(message("View transforms require 2D curves without error or band series."));
+        }
+        if request["entries"].as_array().map(Vec::len) != Some(sources.len()) {
+            return Err(message("XYZ source count does not match scene metadata"));
+        }
+        let result = crate::main_plot::prepare_xyz_samples(&request, &sources, true)?;
+        self.main_paths.clear();
+        self.main_tile_indices.clear();
+        self.main_pick_index = None;
+        self.main_ordered_line = false;
+        self.main_xyz = Some(sources);
+        self.main_request = Some(request);
+        self.main_result = Some(result.clone());
+        Ok(result)
+    }
+
+    pub fn main_xyz_samples(&self) -> &[points::XyzSamples] {
+        self.main_xyz.as_deref().unwrap_or_default()
     }
 
     pub(crate) fn restore_main_line_arrays(&mut self) {

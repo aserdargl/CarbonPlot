@@ -3,11 +3,16 @@ use crate::{
     transport::{self, CarbonPlotPoints},
     value_error,
 };
-use numpy::{ndarray::Array2, IntoPyArray};
+use numpy::{ndarray::Array2, IntoPyArray, PyReadwriteArray1};
 use pyo3::{
     prelude::*,
-    types::{PyAny, PyBytes},
+    types::{PyAny, PyBytes, PyDict, PyTuple},
 };
+
+fn read_projection(value: &Bound<'_, PyAny>) -> PyResult<carbonplot_core::coordinates::Projection> {
+    serde_json::from_value(transport::from_python(value)?).map_err(value_error)
+}
+
 #[pyclass]
 pub struct CarbonPlotLayout {
     core: carbonplot_core::layout::LayoutCore,
@@ -64,8 +69,44 @@ impl CarbonPlotLayout {
         points_json: &str,
         from_screen: bool,
     ) -> PyResult<String> {
-        py.detach(|| self.core.coordinate_map_json(projection_json, points_json, from_screen))
-            .map_err(value_error)
+        py.detach(|| {
+            self.core
+                .coordinate_map_json(projection_json, points_json, from_screen)
+        })
+        .map_err(value_error)
+    }
+    pub fn coordinate_map(
+        &self,
+        projection: &Bound<'_, PyAny>,
+        points: Vec<[f64; 2]>,
+        from_screen: bool,
+    ) -> PyResult<Vec<Option<[f64; 2]>>> {
+        let plan = read_projection(projection)?;
+        plan.validate().map_err(value_error)?;
+        Ok(projection.py().detach(|| plan.map_points(&points, from_screen)))
+    }
+    pub fn scan_path_projection(
+        &self,
+        projection: &Bound<'_, PyAny>,
+        points: Vec<[f64; 2]>,
+    ) -> PyResult<(Vec<Option<[f64; 2]>>, Option<[[f64; 2]; 2]>)> {
+        let plan = read_projection(projection)?;
+        plan.validate().map_err(value_error)?;
+        Ok(projection.py().detach(|| (plan.scan_points(&points), plan.scan_gap())))
+    }
+    pub fn scan_series_candidates<'py>(
+        &self,
+        series: &Bound<'py, PyAny>,
+    ) -> PyResult<Bound<'py, PyTuple>> {
+        transport::scan_series_candidates(series)
+    }
+    pub fn selection_bounds(
+        &self,
+        projection: &Bound<'_, PyAny>,
+        corners: [[f64; 2]; 2],
+    ) -> PyResult<Option<[f64; 4]>> {
+        let plan = read_projection(projection)?;
+        carbonplot_core::navigation::box_bounds(plan, corners).map_err(value_error)
     }
     pub fn series_identity_json(&self, graph: &str, series_json: &str) -> PyResult<String> {
         self.core
@@ -81,6 +122,20 @@ impl CarbonPlotLayout {
         self.core
             .main_plot_screen_key(state_json, data_layer)
             .map_err(value_error)
+    }
+    #[pyo3(signature = (state, bounds, cached, inspection, interaction_ready))]
+    fn _main_plot_navigation_frame(
+        &mut self,
+        state: &Bound<'_, PyAny>,
+        bounds: &Bound<'_, PyAny>,
+        cached: Option<(String, String)>,
+        inspection: bool,
+        interaction_ready: bool,
+    ) -> PyResult<Option<((String, String), (String, String), bool, bool)>> {
+        let state = transport::from_compatible_document(state)?;
+        let bounds = transport::from_python(bounds)?;
+        Ok(self.core.main_plot_navigation_frame(state, bounds, cached, inspection, interaction_ready)
+            .map(|plan| (plan.frame, plan.data, plan.reuse, plan.preproject)))
     }
     pub fn main_plot_grid(
         &self,
@@ -127,8 +182,31 @@ impl CarbonPlotLayout {
             .map_err(value_error)
     }
     pub fn axis_plan_json(&self, py: Python<'_>, request_json: &str) -> PyResult<String> {
-        py.detach(|| self.core.axis_plan_json(request_json, &crate::units::AdapterUnits))
-            .map_err(value_error)
+        py.detach(|| {
+            self.core
+                .axis_plan_json(request_json, &crate::units::AdapterUnits)
+        })
+        .map_err(value_error)
+    }
+    #[pyo3(signature = (payload, horizontal, vertical, check_cancelled=None))]
+    fn _axis_plan(
+        &self,
+        py: Python<'_>,
+        payload: &Bound<'_, PyDict>,
+        horizontal: bool,
+        vertical: bool,
+        check_cancelled: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<Py<PyAny>> {
+        if let Some(check) = check_cancelled {
+            check.call0()?;
+        }
+        let request = transport::axis_plan_input(payload, horizontal, vertical, check_cancelled)?;
+        let plan = py.detach(|| self.core.axis_plan(&request, &crate::units::AdapterUnits))
+            .map_err(value_error)?;
+        if let Some(check) = check_cancelled {
+            check.call0()?;
+        }
+        transport::to_python(py, &plan)
     }
     pub fn legend_row_height(&self, font_height: f64) -> PyResult<f64> {
         self.core
@@ -153,6 +231,23 @@ impl CarbonPlotLayout {
             .legend_keys_json(definitions_json)
             .map_err(value_error)
     }
+    pub fn legend_replicate_keys(
+        &self,
+        raw_keys: Vec<String>,
+        source_names: Vec<String>,
+        groups: Vec<Vec<String>>,
+    ) -> Vec<String> {
+        carbonplot_core::legend_layout::replicate_keys(&raw_keys, &source_names, &groups)
+    }
+
+    pub fn legend_order_indices(
+        &self,
+        keys: Vec<String>,
+        order: Vec<String>,
+    ) -> PyResult<Vec<usize>> {
+        self.core.legend_order_indices(keys, order).map_err(value_error)
+    }
+
     #[pyo3(signature = (keys, order, selected=None, first=true))]
     pub fn legend_order(
         &self,
@@ -166,13 +261,69 @@ impl CarbonPlotLayout {
             .map_err(value_error)
     }
     pub fn science_plan_json(&self, py: Python<'_>, request_json: &str) -> PyResult<String> {
-        py.detach(|| self.core.science_plan_json(request_json, &crate::units::AdapterUnits))
-            .map_err(value_error)
+        py.detach(|| {
+            self.core
+                .science_plan_json(request_json, &crate::units::AdapterUnits)
+        })
+        .map_err(value_error)
+    }
+    #[pyo3(signature = (payload, check_cancelled=None))]
+    fn _science_plan(
+        &self,
+        py: Python<'_>,
+        payload: &Bound<'_, PyAny>,
+        check_cancelled: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<Py<PyAny>> {
+        if let Some(check) = check_cancelled {
+            check.call0()?;
+        }
+        let request = transport::from_plan_python(payload, check_cancelled)?;
+        let plan = py.detach(|| self.core.science_plan(&request, &crate::units::AdapterUnits))
+            .map_err(value_error)?;
+        if let Some(check) = check_cancelled {
+            check.call0()?;
+        }
+        transport::to_python(py, &plan)
+    }
+    fn _write_render_plan(
+        &self,
+        py: Python<'_>,
+        method: &str,
+        source: std::path::PathBuf,
+        destination: std::path::PathBuf,
+    ) -> PyResult<()> {
+        py.detach(|| {
+            carbonplot_core::render_jobs::write_plan(
+                &self.core,
+                &crate::units::AdapterUnits,
+                method,
+                &source,
+                &destination,
+            )
+        })
+        .map_err(|error| {
+            if error.kind() == std::io::ErrorKind::InvalidData {
+                value_error(error)
+            } else {
+                error.into()
+            }
+        })
     }
     pub fn series_bindings_json(&self, state_json: &str, action_json: &str) -> PyResult<String> {
         self.core
             .series_bindings_json(state_json, action_json)
             .map_err(value_error)
+    }
+    pub fn series_bindings(
+        &self,
+        state: &Bound<'_, PyAny>,
+        action: &Bound<'_, PyAny>,
+    ) -> PyResult<Py<PyAny>> {
+        let result = self
+            .core
+            .series_bindings(transport::from_python(state)?, transport::from_python(action)?)
+            .map_err(value_error)?;
+        transport::to_python(state.py(), &result)
     }
     pub fn plot_edit_config_json(
         &self,
@@ -183,6 +334,59 @@ impl CarbonPlotLayout {
             .plot_edit_config_json(snapshot_json, defaults_json)
             .map_err(value_error)
     }
+    pub fn plot_edit_config(
+        &self,
+        snapshot: &Bound<'_, PyAny>,
+        defaults: &Bound<'_, PyAny>,
+        series_count: usize,
+    ) -> PyResult<Py<PyAny>> {
+        let config = self
+            .core
+            .plot_edit_config(
+                transport::from_python(snapshot)?,
+                transport::from_python(defaults)?,
+                series_count,
+            )
+            .map_err(value_error)?;
+        transport::to_python(snapshot.py(), &config)
+    }
+    pub fn plot_edit_styles(
+        &self,
+        saved: &Bound<'_, PyAny>,
+        saved_keys: Vec<String>,
+        bindings: Vec<String>,
+        current_bindings: Vec<String>,
+        entry_ids: Vec<String>,
+        palette: Vec<String>,
+    ) -> PyResult<Py<PyAny>> {
+        let value = transport::from_python(saved)?;
+        let styles = value
+            .as_array()
+            .ok_or_else(|| value_error("Invalid saved CarbonPlot series styles"))?;
+        let result = self
+            .core
+            .plot_edit_styles(styles, &saved_keys, &bindings, &current_bindings, &entry_ids, &palette)
+            .map_err(value_error)?;
+        transport::to_python(saved.py(), &serde_json::Value::Array(result))
+    }
+    pub fn restore_panel_style(
+        &self,
+        saved: &Bound<'_, PyAny>,
+        recipe: &Bound<'_, PyAny>,
+        suggested: [String; 2],
+        current_bindings: Vec<String>,
+    ) -> PyResult<Py<PyAny>> {
+        let updates = self
+            .core
+            .restore_panel_style(
+                &transport::from_compatible_document(saved)?,
+                &transport::from_compatible_document(recipe)?,
+                suggested,
+                &current_bindings,
+            )
+            .map_err(value_error)?;
+        transport::to_python(saved.py(), &updates)
+    }
     pub fn apply_plot_edit_json(
         &self,
         snapshot_json: &str,
@@ -192,6 +396,22 @@ impl CarbonPlotLayout {
         self.core
             .apply_plot_edit_json(snapshot_json, config_json, series_json)
             .map_err(value_error)
+    }
+    pub fn apply_plot_edit(
+        &self,
+        snapshot: &Bound<'_, PyAny>,
+        config: &Bound<'_, PyAny>,
+        series: &Bound<'_, PyAny>,
+    ) -> PyResult<Py<PyAny>> {
+        let changes = self
+            .core
+            .apply_plot_edit(
+                transport::from_python(snapshot)?,
+                transport::from_python(config)?,
+                transport::from_python(series)?,
+            )
+            .map_err(value_error)?;
+        transport::to_python(snapshot.py(), &changes)
     }
     pub fn plot_edit_zero_bounds(
         &self,
@@ -215,6 +435,50 @@ impl CarbonPlotLayout {
         self.core
             .plot_edit_ticks_json(minimum, maximum, step, subdivisions)
     }
+    pub fn cartesian_linear_ticks(
+        &self,
+        minimum: f64,
+        maximum: f64,
+        count: usize,
+        step: f64,
+        subdivisions: usize,
+    ) -> (Vec<f64>, Vec<f64>) {
+        carbonplot_core::axes::cartesian_linear_ticks(minimum, maximum, count, step, subdivisions)
+    }
+    #[pyo3(signature = (advanced, sized_text, title, top_x, gap, top_bounds, font_metrics, title_height, right_labels))]
+    fn _cartesian_margins(
+        &self,
+        advanced: bool,
+        sized_text: bool,
+        title: bool,
+        top_x: bool,
+        gap: f64,
+        top_bounds: [f64; 2],
+        font_metrics: [f64; 3],
+        title_height: f64,
+        right_labels: Option<f64>,
+    ) -> ([f64; 4], f64, f64, f64) {
+        carbonplot_core::axes::cartesian_margins(
+            advanced, sized_text, title, top_x, gap, top_bounds, font_metrics, title_height, right_labels,
+        )
+    }
+    pub fn cartesian_log_ticks(
+        &self,
+        minimum: f64,
+        maximum: f64,
+        grid: bool,
+    ) -> Option<Vec<(f64, bool)>> {
+        carbonplot_core::axes::cartesian_log_ticks(minimum, maximum, grid)
+    }
+    pub fn cartesian_category_ticks(
+        &self,
+        minimum: f64,
+        maximum: f64,
+        count: usize,
+        slots: usize,
+    ) -> Vec<usize> {
+        carbonplot_core::axes::cartesian_category_ticks(minimum, maximum, count, slots)
+    }
     pub fn plot_edit_range_json(
         &self,
         snapshot_json: &str,
@@ -226,6 +490,20 @@ impl CarbonPlotLayout {
         self.core
             .plot_edit_range_json(snapshot_json, axis, range_json, automatic_json, reset)
             .map_err(value_error)
+    }
+    pub fn plot_edit_range(
+        &self,
+        snapshot: &Bound<'_, PyAny>,
+        axis: &str,
+        range: [f64; 2],
+        automatic: [f64; 4],
+        reset: bool,
+    ) -> PyResult<Py<PyAny>> {
+        let changes = self
+            .core
+            .plot_edit_range(transport::from_python(snapshot)?, axis, range, automatic, reset)
+            .map_err(value_error)?;
+        transport::to_python(snapshot.py(), &changes)
     }
     #[getter]
     pub fn panel_limit(&self) -> usize {
@@ -251,6 +529,62 @@ impl CarbonPlotLayout {
     pub fn snapshot_json(&self) -> PyResult<String> {
         self.core.snapshot_json().map_err(value_error)
     }
+    pub fn panel_state(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        transport::to_python(py, &self.core.panel_state().map_err(value_error)?)
+    }
+    pub fn _workbook_panel_refresh_plan(
+        &self,
+        epoch: u64,
+        analyzed: std::collections::HashMap<String, u64>,
+        rendered: std::collections::HashMap<String, (u64, String)>,
+    ) -> PyResult<Vec<(String, Option<String>)>> {
+        self.core
+            .workbook_panel_refresh_plan(epoch, &analyzed, &rendered)
+            .map_err(value_error)
+    }
+    pub fn panel_export_plan(
+        &self,
+        grid: [i32; 2],
+        gap: i32,
+        panels: Vec<[i32; 4]>,
+    ) -> carbonplot_core::layout::PanelExportPlan {
+        self.core.panel_export_plan(grid, gap, &panels)
+    }
+    #[pyo3(signature=(grid, gap, enabled, active, panels))]
+    fn _workbook_panel_export_plan(
+        &self,
+        grid: [i32; 2],
+        gap: i32,
+        enabled: bool,
+        active: Option<&str>,
+        panels: Vec<(String, i32, i32, Option<[i32; 2]>)>,
+    ) -> PyResult<(Vec<usize>, carbonplot_core::layout::PanelExportPlan)> {
+        self.core.workbook_panel_export_plan(grid, gap, enabled, active, &panels)
+            .map_err(value_error)
+    }
+    pub fn panel_action(&mut self, request: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+        let result = self
+            .core
+            .panel_action(transport::from_compatible_document(request)?)
+            .map_err(value_error)?;
+        transport::to_python(request.py(), &result)
+    }
+    pub fn _workbook_series_change(&mut self, action: &str, request: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+        let result = self.core
+            .workbook_series_change(action, transport::from_compatible_document(request)?)
+            .map_err(value_error)?;
+        transport::to_python(request.py(), &result)
+    }
+    pub fn restore_panel_settings(
+        &mut self,
+        py: Python<'_>,
+        settings_json: &str,
+    ) -> PyResult<Py<PyAny>> {
+        self.core
+            .restore_panel_settings(settings_json)
+            .map_err(value_error)?;
+        self.panel_state(py)
+    }
     #[pyo3(signature = (labels, cell_edges, manual=None))]
     pub fn matrix_axis_json(
         &self,
@@ -259,6 +593,14 @@ impl CarbonPlotLayout {
         manual: Option<[f64; 2]>,
     ) -> String {
         self.core.matrix_axis_json(labels, cell_edges, manual)
+    }
+    pub fn contour_frame(
+        &self,
+        plot: [f64; 4],
+        extent: [[f64; 2]; 2],
+        reversed: [bool; 2],
+    ) -> crate::paint::ContourFrame {
+        crate::paint::ContourFrame::new(plot, extent, reversed)
     }
     pub fn workspace_snapshot_json(&self, analysis_json: &str) -> PyResult<String> {
         self.core
@@ -284,6 +626,19 @@ impl CarbonPlotLayout {
         self.core
             .workbook_axis_pools_json(request_json)
             .map_err(value_error)
+    }
+    pub fn _navigate_workbook_axis_pools(&mut self, request: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+        let result = self.core.navigate_workbook_axis_pools(transport::from_compatible_document(request)?)
+            .map_err(value_error)?;
+        transport::to_python(request.py(), &result)
+    }
+    pub fn _workbook_axis_pool_members(&self) -> Vec<&str> {
+        self.core.workbook_axis_pool_members()
+    }
+    pub fn _resolve_workbook_panel_axes(&self, panels: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+        let result = self.core.resolve_workbook_panel_axes(transport::from_compatible_document(panels)?)
+            .map_err(value_error)?;
+        transport::to_python(panels.py(), &result)
     }
     pub fn swap_panels(&mut self, source: &str, target: &str) -> PyResult<String> {
         self.core.swap_panels(source, target).map_err(value_error)
@@ -314,9 +669,15 @@ impl CarbonPlotLayout {
         metadata: &str,
         sources: Vec<Py<CarbonPlotPoints>>,
     ) -> PyResult<CarbonPlotScene3D> {
-        let points = sources.iter().map(|source| {
-            source.borrow(py).xyz().ok_or_else(|| value_error("Expected retained XYZ samples"))
-        }).collect::<PyResult<Vec<_>>>()?;
+        let points = sources
+            .iter()
+            .map(|source| {
+                source
+                    .borrow(py)
+                    .xyz()
+                    .ok_or_else(|| value_error("Expected retained XYZ samples"))
+            })
+            .collect::<PyResult<Vec<_>>>()?;
         py.detach(|| carbonplot_core::scene3d::Scene3D::from_indexed_points(metadata, &points))
             .map(|core| CarbonPlotScene3D { core })
             .map_err(value_error)
@@ -361,6 +722,18 @@ impl CarbonPlotLayout {
         }
         self.main_input_digest = None;
         self.main_transport_conversions = self.main_transport_conversions.wrapping_add(1);
+        if let Some((request, sources)) = transport::retained_xyz(payload)? {
+            let result = py
+                .detach(|| self.core.main_plot_retained_xyz(request, sources))
+                .map_err(value_error)?;
+            self.main_points = self.core.main_xyz_samples().iter()
+                .map(|samples| Py::new(py, CarbonPlotPoints::from_xyz_samples(samples)))
+                .collect::<PyResult<_>>()?;
+            let output = transport::to_python_render(py, &result)?;
+            transport::attach_points(py, &output, &self.main_points)?;
+            self.main_input_digest = Some(digest);
+            return Ok(output);
+        }
         if let Some((request, points)) = transport::ordered_line(payload)? {
             let result = py
                 .detach(|| self.core.main_plot_ordered_line(request, &points))
@@ -397,7 +770,11 @@ impl CarbonPlotLayout {
                 py.detach(|| {
                     entries
                         .iter()
-                        .map(if xyz { CarbonPlotPoints::from_xyz_entry } else { CarbonPlotPoints::from_entry })
+                        .map(if xyz {
+                            CarbonPlotPoints::from_xyz_entry
+                        } else {
+                            CarbonPlotPoints::from_entry
+                        })
                         .collect::<Vec<_>>()
                 })
                 .into_iter()
@@ -422,7 +799,8 @@ impl CarbonPlotLayout {
         self.main_input_digest = None;
         let config = transport::from_python(config)?;
         let styles = transport::from_python(styles)?;
-        let result = py.detach(|| self.core.main_plot_style(config, styles, names))
+        let result = py
+            .detach(|| self.core.main_plot_style(config, styles, names))
             .map_err(value_error)?;
         let output = transport::to_python_render(py, &result)?;
         let scene = &result["result"]["main_scene"];
@@ -434,6 +812,53 @@ impl CarbonPlotLayout {
     // Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_layout.rs:1074-1079,1146-1173,1194-1201
     // Source file SHA-256: 1371d783abdd235b11bbfac147aa8d9be01511e73b42c1a75e2f270818d06e35
     // Owned core accessors replace private source fields; codec owns Qt bytes.
+    fn main_plot_paint_ordered_lines(
+        &self,
+        py: Python<'_>,
+        mut pixels: PyReadwriteArray1<'_, u8>,
+        extent: [i32; 2],
+        clip: [i32; 4],
+        domain: [f64; 4],
+        plot: [f64; 4],
+        scale: f64,
+        pens: Vec<(usize, f64, u32, f64)>,
+    ) -> PyResult<bool> {
+        use carbonplot_core::paint::ordered_strokes::{paint, OrderedStroke, Samples, View};
+        let destination = pixels.as_slice_mut().map_err(value_error)?;
+        Ok(py.detach(|| {
+            let strokes = pens
+                .into_iter()
+                .map(|(id, width, color, margin)| {
+                    let path = self.core.main_native_path(id).ok()?;
+                    let index = self.core.main_tile_index(id)?;
+                    if path.len() != index.source_count() {
+                        return None;
+                    }
+                    Some(OrderedStroke {
+                        samples: Samples::Retained(path),
+                        color: color.to_le_bytes(),
+                        width,
+                        margin,
+                    })
+                })
+                .collect::<Option<Vec<_>>>();
+            strokes.is_some_and(|strokes| {
+                paint(
+                    destination,
+                    View {
+                        extent,
+                        clip,
+                        domain,
+                        plot,
+                        scale,
+                    },
+                    &strokes,
+                )
+                .is_some()
+            })
+        }))
+    }
+
     fn main_plot_tiles(
         &self,
         py: Python<'_>,
@@ -476,6 +901,32 @@ impl CarbonPlotLayout {
             .map_err(value_error)?;
         Ok(PyBytes::new(py, &bytes))
     }
+    fn _main_line_source<'py>(
+        &self,
+        py: Python<'py>,
+        index: usize,
+        count: usize,
+    ) -> PyResult<Option<(
+        Bound<'py, numpy::PyArray1<f64>>,
+        Bound<'py, numpy::PyArray1<f64>>,
+        Bound<'py, numpy::PyArray1<isize>>,
+        bool,
+        bool,
+        Option<(Bound<'py, numpy::PyArray1<f64>>, Bound<'py, numpy::PyArray1<f64>>)>,
+        Option<(f64, f64)>,
+    )>> {
+        let source = py.detach(|| self.core.main_line_source(index, count)).map_err(value_error)?;
+        Ok(source.map(|source| (
+            source.x.into_pyarray(py),
+            source.y.into_pyarray(py),
+            source.breaks.into_pyarray(py),
+            source.ordered,
+            source.backwards_run,
+            source.block_bounds.map(|(low, high)| (low.into_pyarray(py), high.into_pyarray(py))),
+            source.y_bounds,
+        )))
+    }
+
     fn main_plot_marker_picture(
         &self,
         py: Python<'_>,
@@ -564,5 +1015,36 @@ impl CarbonPlotLayout {
         plot: [f64; 4],
     ) -> Vec<(usize, [f64; 4])> {
         py.detach(|| self.core.label_layout(markers, candidates, plot))
+    }
+
+    fn _label_layout_cancellable(
+        &self,
+        py: Python<'_>,
+        markers: &Bound<'_, PyAny>,
+        candidates: &Bound<'_, PyAny>,
+        plot: [f64; 4],
+        check_cancelled: Py<PyAny>,
+    ) -> PyResult<Vec<(usize, [f64; 4])>> {
+        let check = check_cancelled.bind(py);
+        check.call0()?;
+        let mut marker_data = Vec::new();
+        for (index, marker) in markers.try_iter()?.enumerate() {
+            if index % 4096 == 0 {
+                check.call0()?;
+            }
+            marker_data.push(marker?.extract()?);
+        }
+        let mut candidate_data = Vec::new();
+        for (index, candidate) in candidates.try_iter()?.enumerate() {
+            if index % 4096 == 0 {
+                check.call0()?;
+            }
+            candidate_data.push(candidate?.extract()?);
+        }
+        py.detach(|| {
+            carbonplot_core::labels::layout_checked(marker_data, candidate_data, plot, &mut || {
+                Python::attach(|py| check_cancelled.bind(py).call0().map(|_| ()))
+            })
+        })
     }
 }

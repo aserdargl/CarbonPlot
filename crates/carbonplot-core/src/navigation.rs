@@ -1,4 +1,167 @@
 use crate::coordinates::Projection;
+use std::collections::HashMap;
+
+pub type Bounds = [f64; 4];
+pub type AxisRanges = [Option<[f64; 2]>; 2];
+
+pub struct AxisGroupMember {
+    pub key: String,
+    pub group: String,
+    pub view_identity: Option<String>,
+    pub automatic: Option<[f64; 2]>,
+    pub manual: Option<[f64; 2]>,
+}
+
+pub struct AxisGroupState {
+    pub members: Vec<Option<String>>,
+    pub automatic: [f64; 2],
+    pub manual: Option<[f64; 2]>,
+    pub viewport: Option<[f64; 2]>,
+}
+
+pub fn resolve_axis_groups(
+    members: Vec<AxisGroupMember>,
+    previous: &HashMap<String, AxisGroupState>,
+) -> Vec<(String, Vec<String>, AxisGroupState)> {
+    let mut order = Vec::new();
+    let mut groups = HashMap::<String, Vec<AxisGroupMember>>::new();
+    for member in members {
+        groups
+            .entry(member.group.clone())
+            .or_insert_with(|| {
+                order.push(member.group.clone());
+                Vec::new()
+            })
+            .push(member);
+    }
+    order
+        .into_iter()
+        .filter_map(|group| {
+            let members = groups.remove(&group)?;
+            let automatic = members
+                .iter()
+                .filter_map(|member| member.automatic)
+                .filter(|[low, high]| low.is_finite() && high.is_finite() && low < high)
+                .reduce(|[low, high], [next_low, next_high]| {
+                    [low.min(next_low), high.max(next_high)]
+                })?;
+            let manual = members.iter().find_map(|member| member.manual);
+            let (keys, identities) = members
+                .into_iter()
+                .map(|member| (member.key, member.view_identity))
+                .unzip();
+            let viewport = previous.get(&group).and_then(|old| {
+                (old.members == identities && old.automatic == automatic && old.manual == manual)
+                    .then_some(old.viewport)
+                    .flatten()
+            });
+            Some((
+                group,
+                keys,
+                AxisGroupState {
+                    members: identities,
+                    automatic,
+                    manual,
+                    viewport,
+                },
+            ))
+        })
+        .collect()
+}
+
+pub fn replace_axes(mut bounds: Bounds, replacement: Bounds, replace: [bool; 2]) -> Bounds {
+    for (axis, replace) in replace.into_iter().enumerate() {
+        if replace {
+            let offset = axis * 2;
+            bounds[offset..offset + 2].copy_from_slice(&replacement[offset..offset + 2]);
+        }
+    }
+    bounds
+}
+
+pub fn linked_view_plan(
+    defaults: Bounds,
+    requested: Option<Bounds>,
+    linked: [bool; 2],
+) -> (Option<Bounds>, AxisRanges) {
+    let Some(view) = requested else {
+        return (None, [None, None]);
+    };
+    let local = replace_axes(view, defaults, linked);
+    let shared = std::array::from_fn(|axis| {
+        let offset = axis * 2;
+        let pair = [view[offset], view[offset + 1]];
+        (linked[axis] && pair != defaults[offset..offset + 2]).then_some(pair)
+    });
+    ((local != defaults).then_some(local), shared)
+}
+
+#[cfg(test)]
+#[test]
+fn linked_view_keeps_local_changes_and_clears_default_ranges() {
+    let defaults = [0., 10., -10., 10.];
+    let requested = [2., 8., -4., 4.];
+    assert_eq!(
+        linked_view_plan(defaults, Some(requested), [true, false]),
+        (Some([0., 10., -4., 4.]), [Some([2., 8.]), None]),
+    );
+    assert_eq!(
+        linked_view_plan(defaults, Some(requested), [true, true]),
+        (None, [Some([2., 8.]), Some([-4., 4.])]),
+    );
+    assert_eq!(
+        linked_view_plan(defaults, None, [true, false]),
+        (None, [None, None])
+    );
+}
+
+pub fn pan_bounds(
+    [x0, x1, y0, y1]: [f64; 4],
+    [dx, dy]: [f64; 2],
+    [width, height]: [f64; 2],
+    [reverse_x, reverse_y]: [bool; 2],
+) -> [f64; 4] {
+    let dx = -dx * (x1 - x0) / width.max(1.0);
+    let dy = dy * (y1 - y0) / height.max(1.0);
+    let dx = if reverse_x { -dx } else { dx };
+    let dy = if reverse_y { -dy } else { dy };
+    [x0 + dx, x1 + dx, y0 + dy, y1 + dy]
+}
+
+pub fn wheel_zoom_bounds(
+    domain: [f64; 4],
+    [left, top, width, height]: [f64; 4],
+    [x, y]: [f64; 2],
+    [reverse_x, reverse_y]: [bool; 2],
+    angle: i32,
+    pixels: i32,
+) -> Option<[f64; 4]> {
+    let steps = if angle != 0 {
+        f64::from(angle) / 120.0
+    } else {
+        f64::from(pixels) / 80.0
+    };
+    let factor = 0.86_f64.powf(steps);
+    let rx = (x - left) / width.max(1.0);
+    let ry = 1.0 - (y - top) / height.max(1.0);
+    let rx = if reverse_x { 1.0 - rx } else { rx };
+    let ry = if reverse_y { 1.0 - ry } else { ry };
+    let [x0, x1, y0, y1] = domain;
+    let cx = x0 + rx * (x1 - x0);
+    let cy = y0 + ry * (y1 - y0);
+    let bounds = [
+        cx - (cx - x0) * factor,
+        cx + (x1 - cx) * factor,
+        cy - (cy - y0) * factor,
+        cy + (y1 - cy) * factor,
+    ];
+    (bounds.iter().all(|value| value.is_finite())
+        && bounds[0] < bounds[1]
+        && bounds[2] < bounds[3]
+        && bounds != domain)
+        .then_some(bounds)
+}
+
 // Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_navigation.rs:6-23
 // Source file SHA-256: a2aa95e855187f290d0a5f16aaeab868bf1ca120f2c9f917e06690ce3f3a2c72
 pub fn box_bounds(

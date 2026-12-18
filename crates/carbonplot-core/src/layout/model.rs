@@ -293,6 +293,101 @@ impl AnnotationState {
 }
 
 impl Recipe {
+    fn option_choices(&self) -> [(&'static str, &str, &'static [&'static str]); 12] {
+        [
+            (
+                "header_mode",
+                self.header_mode.as_str(),
+                &["auto", "banner_and_header", "single_header", "none"][..],
+            ),
+            (
+                "orientation",
+                self.orientation.as_str(),
+                &["rows_as_series", "cols_as_series"][..],
+            ),
+            (
+                "x_mode",
+                self.x_mode.as_str(),
+                &["auto", "numeric", "categorical"][..],
+            ),
+            (
+                "normalization",
+                self.normalization.as_str(),
+                &["raw", "row_max_pct", "first_pct", "total_share_pct"][..],
+            ),
+            (
+                "chart_type",
+                self.chart_type.as_str(),
+                &[
+                    "line_markers",
+                    "smooth_markers",
+                    "grouped_bar",
+                    "stacked_bar",
+                    "area",
+                    "heatmap",
+                    "contour",
+                    "surface_3d",
+                ][..],
+            ),
+            (
+                "palette",
+                self.palette.as_str(),
+                &[
+                    "carbon_vivid",
+                    "okabe_ito",
+                    "thermal",
+                    "viridis",
+                    "cobalt_amber",
+                ][..],
+            ),
+            (
+                "theme",
+                self.theme.as_str(),
+                &["ivory", "carbon", "oceanic", "publication"][..],
+            ),
+            (
+                "y_break_mode",
+                self.y_break_mode.as_str(),
+                &["none", "auto", "manual"][..],
+            ),
+            (
+                "top_x_mode",
+                self.top_x_mode.as_str(),
+                &[
+                    "none",
+                    "celsius_kelvin",
+                    "arrhenius",
+                    "reciprocal",
+                    "linear",
+                ][..],
+            ),
+            (
+                "replicate_mode",
+                self.replicate_mode.as_str(),
+                &["none", "sd", "se", "ci95", "sd_xy", "se_xy", "ci95_xy"][..],
+            ),
+            (
+                "error_display",
+                self.error_display.as_str(),
+                &["both", "bars", "band"][..],
+            ),
+            (
+                "fit_mode",
+                self.fit_mode.as_str(),
+                &[
+                    "none",
+                    "linear",
+                    "poly2",
+                    "poly3",
+                    "exp",
+                    "power",
+                    "arrhenius",
+                    "boltzmann",
+                ][..],
+            ),
+        ]
+    }
+
     fn validate(&self) -> std::result::Result<(), String> {
         if self
             .legend_names
@@ -362,80 +457,7 @@ impl Recipe {
         if !self.surface_yaw.is_finite() || !self.surface_pitch.is_finite() {
             return Err("Invalid 3D surface camera.".into());
         }
-        for (value, allowed) in [
-            (
-                self.header_mode.as_str(),
-                &["auto", "banner_and_header", "single_header", "none"][..],
-            ),
-            (
-                self.orientation.as_str(),
-                &["rows_as_series", "cols_as_series"][..],
-            ),
-            (
-                self.x_mode.as_str(),
-                &["auto", "numeric", "categorical"][..],
-            ),
-            (
-                self.normalization.as_str(),
-                &["raw", "row_max_pct", "first_pct", "total_share_pct"][..],
-            ),
-            (
-                self.chart_type.as_str(),
-                &[
-                    "line_markers",
-                    "smooth_markers",
-                    "grouped_bar",
-                    "stacked_bar",
-                    "area",
-                    "heatmap",
-                    "contour",
-                    "surface_3d",
-                ][..],
-            ),
-            (
-                self.palette.as_str(),
-                &[
-                    "carbon_vivid",
-                    "okabe_ito",
-                    "thermal",
-                    "viridis",
-                    "cobalt_amber",
-                ][..],
-            ),
-            (
-                self.theme.as_str(),
-                &["ivory", "carbon", "oceanic", "publication"][..],
-            ),
-            (self.y_break_mode.as_str(), &["none", "auto", "manual"][..]),
-            (
-                self.top_x_mode.as_str(),
-                &[
-                    "none",
-                    "celsius_kelvin",
-                    "arrhenius",
-                    "reciprocal",
-                    "linear",
-                ][..],
-            ),
-            (
-                self.replicate_mode.as_str(),
-                &["none", "sd", "se", "ci95", "sd_xy", "se_xy", "ci95_xy"][..],
-            ),
-            (self.error_display.as_str(), &["both", "bars", "band"][..]),
-            (
-                self.fit_mode.as_str(),
-                &[
-                    "none",
-                    "linear",
-                    "poly2",
-                    "poly3",
-                    "exp",
-                    "power",
-                    "arrhenius",
-                    "boltzmann",
-                ][..],
-            ),
-        ] {
+        for (_, value, allowed) in self.option_choices() {
             if !allowed.contains(&value) {
                 return Err(format!("Invalid plot option: {value}"));
             }
@@ -623,11 +645,11 @@ impl Document {
         for index in changed {
             let recipe = &mut self.panels[index].recipe;
             if !members[index].is_empty() {
-                let analysis: Value = serde_json::from_str(&crate::analysis::carbon_plot_analyze_json(
-                    &serde_json::json!({"manual_series": members[index], "sheet_cells": request["sheet_cells"],
+                let analysis = crate::analysis::analyze_matrix_value(
+                    serde_json::json!({"manual_series": members[index], "sheet_cells": request["sheet_cells"],
                         "normalization": recipe.normalization, "disabled_series": disabled[index],
-                        "lang": request["lang"].as_str().unwrap_or("TR")}).to_string(),
-                ).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+                        "lang": request["lang"].as_str().unwrap_or("TR")}),
+                ).map_err(|e| e.to_string())?;
                 if analysis["ok"] != true {
                     return Err(analysis["message"]
                         .as_str()
@@ -643,7 +665,7 @@ impl Document {
         self.validate()
     }
 
-    fn assign_series(&mut self, request: &Value) -> std::result::Result<(), String> {
+    fn assign_series(&mut self, request: &Value) -> std::result::Result<[String; 2], String> {
         let source_index = self.active_index();
         let source_id = self.active.clone();
         let indices: Vec<usize> = serde_json::from_value(request["indices"].clone())
@@ -724,13 +746,13 @@ impl Document {
             }
         }
         let recipe = &mut self.panels[target_index].recipe;
-        let analysis: Value = serde_json::from_str(&crate::analysis::carbon_plot_analyze_json(
-            &serde_json::json!({
+        let analysis = crate::analysis::analyze_matrix_value(
+            serde_json::json!({
                 "manual_series": target, "sheet_cells": request["sheet_cells"],
                 "normalization": recipe.normalization, "disabled_series": recipe.disabled_series,
                 "lang": request["lang"].as_str().unwrap_or("TR"),
-            }).to_string(),
-        ).map_err(|error| error.to_string())?).map_err(|error| error.to_string())?;
+            }),
+        ).map_err(|error| error.to_string())?;
         if analysis["ok"] != true {
             return Err(analysis["message"]
                 .as_str()
@@ -745,9 +767,10 @@ impl Document {
             .disabled_series
             .retain(|name| !moved_names.contains(name));
         recipe.y2_series.retain(|name| !moved_names.contains(name));
-        self.active = source_id;
+        self.active.clone_from(&source_id);
         self.enabled = true;
-        self.validate()
+        self.validate()?;
+        Ok([source_id, target_id])
     }
 
     fn swap_panels(&mut self, source: &str, target: &str) -> std::result::Result<(), String> {

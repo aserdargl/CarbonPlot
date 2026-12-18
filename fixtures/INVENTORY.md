@@ -148,10 +148,10 @@ Test dosyaları `tests/` altındadır. Uzun vaka adları kaynak fonksiyon adlar�
   shape, painter sırası/inclusive kenar/gap; ties-even/nonfinite ve 1/2/4 worker
   byte eşitliği; marker [0,5,10] seçimi ve path gap beklentileri.
   Qt QRectF/QColor oracle ve export/lifecycle testi çalıştırılmadı.
-- **Eşdeğerlik:** NumPy default_rng(413) tarifinin 21 veri kümesi/2079 sorgusu,
-  `tools/equivalence/generate_stage3a_inputs.py` ile geçici target girdisinden
-  Rust karşılaştırmasına verilir. Formula tabanlı Rust edge testleri bu RNG'nin
-  yerine geçtiği iddiasını taşımaz. Kanıt: `docs/STAGE3A_VALIDATION.md`.
+- **Eşdeğerlik:** NumPy `default_rng(413)` tarifinin 21 veri kümesi ve 2079
+  sorgusu sabit JSON girdisinden okunur. Rust karşılaştırması için
+  `tools/equivalence/README.md` içindeki `stage3a --pinned` komutunu kullanın.
+  İlk üretimin kanıtı `docs/STAGE3A_VALIDATION.md` içindedir.
 - **Ertelendi — ayrı Qt adaptörü:** paint `encode_path` QPainterPath/QDataStream
   byte kodlaması (:280–292), `marker_picture` QPicture/QPIC (:82–157), bunları
   çağıran `path`, `typed_path`, `clipped_typed_path` byte girişleri ve `tiles`.

@@ -291,18 +291,102 @@ pub fn encode_path(
 }
 /// Serialize neutral core elements and last move index as QDataStream bytes.
 pub fn encode_elements(elements: &[(i32, [f64; 2])], last_move: usize) -> Vec<u8> {
+    encode_path_elements(elements.len(), elements.iter().copied(), last_move)
+}
+
+pub fn encode_linear_contour(points: &[[f64; 2]]) -> Vec<u8> {
+    let elements = points.iter().enumerate().map(|(i, &point)| (i32::from(i != 0), point));
+    encode_path_elements(points.len(), elements, 0)
+}
+
+fn encode_path_elements(
+    count: usize,
+    elements: impl Iterator<Item = (i32, [f64; 2])>,
+    last_move: usize,
+) -> Vec<u8> {
     // Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_paint.rs:280-292
     // Source file SHA-256: 5ea3bb9cf0628819f64cd332a55a64646b4b41c6a742295b0acd5d9012461b2d
-    let mut bytes = Vec::with_capacity(12 + 20 * elements.len());
-    bytes.extend_from_slice(&(elements.len() as i32).to_be_bytes());
+    let mut bytes = Vec::with_capacity(12 + 20 * count);
+    bytes.extend_from_slice(&(count as i32).to_be_bytes());
     for (kind, [x, y]) in elements {
         bytes.extend_from_slice(&kind.to_be_bytes());
         bytes.extend_from_slice(&x.to_be_bytes());
         bytes.extend_from_slice(&y.to_be_bytes());
     }
-    if !elements.is_empty() {
+    if count != 0 {
         bytes.extend_from_slice(&(last_move as i32).to_be_bytes());
         bytes.extend_from_slice(&0_i32.to_be_bytes());
     }
     bytes
+}
+
+/// Extract only MoveTo/LineTo paths. Each returned vector stores interleaved X/Y.
+pub fn decode_linear_runs(data: &[u8]) -> Option<Vec<Vec<f64>>> {
+    decode_runs(data, false)
+}
+
+/// Limit the bulk QPolygonF replay to finite odd-even paths with valid move metadata.
+pub fn decode_qt_replay_runs(data: &[u8]) -> Option<Vec<Vec<f64>>> {
+    decode_runs(data, true)
+}
+
+fn decode_runs(data: &[u8], qt_replay: bool) -> Option<Vec<Vec<f64>>> {
+    let count = usize::try_from(i32::from_be_bytes(data.get(..4)?.try_into().ok()?)).ok()?;
+    if count < 2 || count.checked_mul(20)?.checked_add(12)? != data.len() {
+        return None;
+    }
+    let last_move = if qt_replay {
+        if count < 4096 || data[data.len() - 4..] != [0; 4] {
+            return None;
+        }
+        Some(u32::from_be_bytes(data[data.len() - 8..data.len() - 4].try_into().ok()?) as usize)
+    } else {
+        None
+    };
+    let mut runs = Vec::<Vec<f64>>::new();
+    let mut observed_move = 0;
+    for (index, element) in data[4..data.len() - 8].chunks_exact(20).enumerate() {
+        match element[..4] {
+            [0, 0, 0, 0] => {
+                if qt_replay && runs.len() == 64 {
+                    return None;
+                }
+                observed_move = index;
+                runs.push(Vec::new());
+            }
+            [0, 0, 0, 1] => {}
+            _ => return None,
+        }
+        let run = runs.last_mut()?;
+        for value in element[4..].chunks_exact(8) {
+            let value = f64::from_be_bytes(value.try_into().ok()?);
+            if qt_replay && !(value.is_finite() && value.abs() <= 1e100) {
+                return None;
+            }
+            run.push(value);
+        }
+    }
+    if last_move.is_some_and(|expected| expected != observed_move) {
+        return None;
+    }
+    Some(runs)
+}
+
+#[cfg(test)]
+mod replay_tests {
+    use super::{decode_linear_runs, decode_qt_replay_runs, encode_elements};
+
+    #[test]
+    fn qt_replay_requires_valid_move_metadata_and_odd_even_fill() {
+        let elements: Vec<_> = (0..4096)
+            .map(|index| (i32::from(index != 0 && index != 2048), [index as f64, 0.]))
+            .collect();
+        let mut encoded = encode_elements(&elements, 2048);
+        assert_eq!(decode_qt_replay_runs(&encoded).unwrap().len(), 2);
+        *encoded.last_mut().unwrap() = 1;
+        assert!(decode_qt_replay_runs(&encoded).is_none());
+        assert!(decode_linear_runs(&encoded).is_some());
+        assert!(decode_qt_replay_runs(&encode_elements(&elements, 0)).is_none());
+        assert!(decode_qt_replay_runs(&encode_elements(&elements[..4095], 2048)).is_none());
+    }
 }

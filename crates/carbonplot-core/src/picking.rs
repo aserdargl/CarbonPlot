@@ -19,6 +19,137 @@ struct Node {
     children: Option<(usize, usize)>,
 }
 
+/// Picking for host-rendered frames. Coordinates are already in screen space,
+/// so no data-to-screen remapping participates in the distance calculation.
+pub struct ScreenHitIndex {
+    finite: PickIndex,
+    other: Vec<Point>,
+    rectangles: Vec<(usize, [f64; 4])>,
+}
+
+impl ScreenHitIndex {
+    pub fn new(points: Vec<(usize, [f64; 2])>, rectangles: Vec<(usize, [f64; 4])>) -> Self {
+        let (points, other) = points
+            .into_iter()
+            .map(|(index, xy)| Point {
+                source: (0, index),
+                xy,
+            })
+            .partition(|point| point.xy.iter().all(|value| value.is_finite()));
+        let mut finite = PickIndex {
+            points,
+            nodes: Vec::new(),
+        };
+        if finite.points.len() >= 256 {
+            let ordered = finite
+                .points
+                .windows(2)
+                .all(|pair| pair[0].xy[0] <= pair[1].xy[0]);
+            finite.build(0, finite.points.len(), ordered.then_some(0));
+        }
+        Self {
+            finite,
+            other,
+            rectangles,
+        }
+    }
+
+    pub fn pick(&self, position: [f64; 2], radius: f64) -> Option<usize> {
+        let radius_squared = radius * radius;
+        let mut best = None;
+        let mut distance = radius_squared;
+        let consider = |point: &Point, best: &mut Option<usize>, distance: &mut f64| {
+            let dx = position[0] - point.xy[0];
+            let dy = position[1] - point.xy[1];
+            let next = dx * dx + dy * dy;
+            if next < *distance
+                || (next == *distance && best.is_none_or(|index| point.source.1 > index))
+            {
+                *best = Some(point.source.1);
+                *distance = next;
+            }
+        };
+        if self.finite.nodes.is_empty()
+            || !radius_squared.is_finite()
+            || !position.iter().all(|value| value.is_finite())
+        {
+            for point in self.finite.points.iter().chain(&self.other) {
+                consider(point, &mut best, &mut distance);
+            }
+        } else {
+            let mut stack = vec![0];
+            while let Some(index) = stack.pop() {
+                let node = &self.finite.nodes[index];
+                let [x0, x1, y0, y1] = node.bounds;
+                let dx = (x0 - position[0]).max(position[0] - x1).max(0.);
+                let dy = (y0 - position[1]).max(position[1] - y1).max(0.);
+                if dx * dx + dy * dy > distance {
+                    continue;
+                }
+                if let Some((left, right)) = node.children {
+                    stack.push(left);
+                    stack.push(right);
+                } else {
+                    for point in &self.finite.points[node.range.clone()] {
+                        consider(point, &mut best, &mut distance);
+                    }
+                }
+            }
+        }
+        best.or_else(|| {
+            self.rectangles
+                .iter()
+                .rev()
+                .find(|(_, rect)| contains_screen_point(*rect, position))
+                .map(|(index, _)| *index)
+        })
+    }
+}
+
+pub(crate) fn contains_screen_point([x, y, width, height]: [f64; 4], [px, py]: [f64; 2]) -> bool {
+    let [left, right] = if width < 0. {
+        [x + width, x]
+    } else {
+        [x, x + width]
+    };
+    let [top, bottom] = if height < 0. {
+        [y + height, y]
+    } else {
+        [y, y + height]
+    };
+    // QRectF compares the effective edges, including inclusive ties and
+    // unordered inputs, and rejects collapsed edges after rounding.
+    !(left == right || top == bottom || px < left || px > right || py < top || py > bottom)
+}
+
+#[cfg(test)]
+mod screen_tests {
+    use super::*;
+
+    #[test]
+    fn screen_index_uses_inclusive_point_radius_then_last_rectangle() {
+        let mut points: Vec<_> = (0..800).map(|i| (i, [100. + i as f64, 300.])).collect();
+        points.extend([
+            (800, [8., 10.]),
+            (801, [12., 10.]),
+            (802, [f64::INFINITY, 0.]),
+        ]);
+        let index = ScreenHitIndex::new(
+            points,
+            vec![
+                (0, [0., 0., 25., 25.]),
+                (1, [30., 30., -20., -20.]),
+                (2, [10., 10., 0., 5.]),
+            ],
+        );
+        assert_eq!(index.pick([10., 10.], 2.), Some(801));
+        assert_eq!(index.pick([10., 10.], 1.), Some(1));
+        assert_eq!(index.pick([0., 0.], 0.), Some(0));
+        assert_eq!(index.pick([0., 0.], f64::INFINITY), Some(800));
+        assert_eq!(index.pick([99., 99.], 0.), None);
+    }
+}
+
 pub struct PickIndex {
     points: Vec<Point>,
     nodes: Vec<Node>,

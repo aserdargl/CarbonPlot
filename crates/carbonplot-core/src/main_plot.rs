@@ -3,6 +3,7 @@
 //! CarbonPlot owns every main-graph numeric scene; no backend substitution.
 //! Calculations and geometry are native. Qt only paints and delivers events.
 use crate::distribution::{geometry_json, percentile};
+use crate::layout::points::XyzSamples;
 use crate::numeric::{compensated, mean};
 use serde_json::{json, Value};
 
@@ -132,8 +133,12 @@ impl Scene {
     }
 }
 fn padded(values: &[f64], zero: bool) -> [f64; 2] {
-    let mut low = values.iter().copied().fold(f64::INFINITY, f64::min);
-    let mut high = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let low = values.iter().copied().fold(f64::INFINITY, f64::min);
+    let high = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    padded_range([low, high], zero)
+}
+
+fn padded_range([mut low, mut high]: [f64; 2], zero: bool) -> [f64; 2] {
     if !low.is_finite() {
         return [0., 1.];
     }
@@ -157,15 +162,6 @@ fn padded(values: &[f64], zero: bool) -> [f64; 2] {
     ]
 }
 
-fn padded_y(values: &[f64], zero: bool) -> [f64; 2] {
-    let mut bounds = padded(values, zero);
-    // Automatic padding must not detach a nonnegative curve's real origin
-    // from the bottom axis. Explicit limits are applied separately afterward.
-    if values.iter().copied().fold(f64::INFINITY, f64::min) == 0. {
-        bounds[0] = 0.;
-    }
-    bounds
-}
 fn tight_bounds(values: &[f64], zero: bool) -> [f64; 2] {
     let low = values.iter().copied().fold(f64::INFINITY, f64::min);
     let high = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
@@ -907,31 +903,38 @@ pub fn reframe(result: &mut Value) -> Result<(), String> {
 // Source file SHA-256: 46695c4469d545fd554725854c8cb4f5db96dcf462dafd694794864f5c4dedbf
 fn prepare_xyz(request: &Value, retain: bool) -> Result<Value, String> {
     let entries = request["entries"].as_array().ok_or("Expected XYZ series")?;
-    let mode = request["config"]["plot_type"].as_i64().unwrap_or(0);
-    let mut all = Vec::new();
-    let mut sources = Vec::new();
-    let mut styles = Vec::new();
-    let mut series = Vec::new();
+    let sources = entries
+        .iter()
+        .map(XyzSamples::from_entry)
+        .collect::<Result<Vec<_>, _>>()?;
+    prepare_xyz_samples(request, &sources, retain)
+}
+
+/// Use the same presentation for JSON and retained full-resolution series.
+pub(crate) fn prepare_xyz_samples(
+    request: &Value,
+    sources: &[XyzSamples],
+    retain: bool,
+) -> Result<Value, String> {
+    let entries = request["entries"].as_array().ok_or("Expected XYZ series")?;
+    let mode = request["config"]["plot_type"].as_i64().unwrap_or(-1);
+    if !(0..=12).contains(&mode) {
+        return Err(format!("Unknown CarbonPlot main chart type: {mode}"));
+    }
+    let mut series = Vec::with_capacity(entries.len());
     let mut notes = Vec::new();
-    for entry in entries {
-        let (x, y, z) = (array(&entry["x"]), array(&entry["y"]), array(&entry["z"]));
-        if x.len() != y.len() || x.len() != z.len() {
-            return Err("XYZ rendering requires aligned X/Y/Z arrays".into());
+    let styles = entries.iter().map(|entry| entry["style"].clone()).collect();
+    let count = sources.iter().map(|source| source.points.len()).sum();
+    let mut extrema = [[f64::INFINITY, f64::NEG_INFINITY]; 3];
+    for (_, point) in sources.iter().flat_map(|source| source.points.iter()) {
+        for (bounds, &value) in extrema.iter_mut().zip(point) {
+            bounds[0] = bounds[0].min(value);
+            bounds[1] = bounds[1].max(value);
         }
-        let points: Vec<_> = x
-            .iter()
-            .zip(&y)
-            .zip(&z)
-            .map(|((x, y), z)| Some([(*x)?, (*y)?, (*z)?]))
-            .collect();
-        all.extend(points.iter().flatten().copied());
-        sources.push(points);
-        styles.push(entry["style"].clone());
     }
     let mut limits = [[0., 1.]; 3];
     let mut auto_limits = [[0., 1.]; 3];
-    for a in 0..3 {
-        let values: Vec<_> = all.iter().map(|p| p[a]).collect();
+    for (a, range) in extrema.into_iter().enumerate() {
         let axis = if a == 0 {
             "x"
         } else if a == 1 {
@@ -945,18 +948,16 @@ fn prepare_xyz(request: &Value, retain: bool) -> Result<Value, String> {
             "zero_origin_y"
         }] == true
             && a < 2;
-        limits[a] = if a == 1 {
-            padded_y(&values, zero)
-        } else {
-            padded(&values, zero)
-        };
+        limits[a] = padded_range(range, zero);
+        if a == 1 && range[0] == 0. {
+            limits[a][0] = 0.;
+        }
         if a == 1 {
             if let Some(padding) = request["config"]["_carbon_axis_state"]["y_padding"]
                 .as_array()
                 .filter(|v| v.len() == 2)
             {
-                let mut low = values.iter().copied().fold(f64::INFINITY, f64::min);
-                let mut high = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+                let [mut low, mut high] = range;
                 if zero {
                     low = 0.;
                     if high <= 0. {
@@ -1042,29 +1043,36 @@ fn prepare_xyz(request: &Value, retain: bool) -> Result<Value, String> {
             labels.push(json!({"point":project(p),"value":p[a],"axis":a}));
         }
     }
-    for (s, points) in sources.iter().enumerate() {
+    for (s, source) in sources.iter().enumerate() {
+        let points = &source.points;
         if retain && mode != 12 {
             series.push(json!({"id":entries[s]["id"],"name":entries[s]["name"],"enabled":true,"points":[]}));
             continue;
         }
-        let projected: Vec<_> = if retain { Vec::new() } else {
-            points.iter().map(|p| p.map(project)).collect()
+        let projected = if retain {
+            Vec::new()
+        } else {
+            let mut projected = vec![None; source.len];
+            for &(index, point) in points.iter() {
+                projected[index] = Some(project(point));
+            }
+            projected
         };
         if mode == 12 {
-            let mut xs: Vec<_> = points.iter().flatten().map(|p| p[0]).collect();
+            let mut xs: Vec<_> = points.iter().map(|(_, p)| p[0]).collect();
             xs.sort_by(f64::total_cmp);
             xs.dedup();
-            let mut ys: Vec<_> = points.iter().flatten().map(|p| p[1]).collect();
+            let mut ys: Vec<_> = points.iter().map(|(_, p)| p[1]).collect();
             ys.sort_by(f64::total_cmp);
             ys.dedup();
             let mut grid = std::collections::HashMap::new();
-            for p in points.iter().flatten() {
-                grid.insert((p[0].to_bits(), p[1].to_bits()), *p);
+            for &(_, p) in points.iter() {
+                grid.insert((p[0].to_bits(), p[1].to_bits()), p);
             }
             if xs.len() < 2
                 || ys.len() < 2
-                || xs.len() * ys.len() != points.len()
-                || grid.len() != points.len()
+                || xs.len().checked_mul(ys.len()) != Some(source.len)
+                || grid.len() != source.len
             {
                 notes.push(format!(
                     "{}: surface wireframe requires a unique rectangular XYZ grid.",
@@ -1094,8 +1102,9 @@ fn prepare_xyz(request: &Value, retain: bool) -> Result<Value, String> {
             scene.path(s, projected.clone(), "line");
         }
         let mut inspection = Vec::new();
-        for (i, (p, xy)) in points.iter().zip(&projected).enumerate() {
-            if let (Some(p), Some(xy)) = (p, xy) {
+        if !retain {
+            for &(i, p) in points.iter() {
+                let xy = projected[i].expect("every valid point was projected");
                 if mode == 1 || mode == 2 {
                     scene
                         .markers
@@ -1113,7 +1122,7 @@ fn prepare_xyz(request: &Value, retain: bool) -> Result<Value, String> {
     if retain {
         scene["retained_xyz"] = Value::Bool(true);
     }
-    snapshot(request, series, styles, all.len(), vec![], scene)
+    snapshot(request, series, styles, count, vec![], scene)
 }
 
 pub fn prepare(request: &Value) -> crate::Result<Value> {

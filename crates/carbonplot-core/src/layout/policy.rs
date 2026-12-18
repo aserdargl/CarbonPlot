@@ -1,5 +1,112 @@
 use super::*;
+use sha2::{Digest, Sha256};
+
+pub type PanelExportPlan = ([i64; 2], [i64; 2], Vec<(i64, i64, f64, f64)>);
+
+pub type FrameKey = (String, String);
+
+pub struct NavigationFrame {
+    pub frame: FrameKey,
+    pub data: FrameKey,
+    pub reuse: bool,
+    pub preproject: bool,
+}
+
+pub(super) struct NavigationKeys {
+    generation: [u8; 32],
+    state: Value,
+    frame: String,
+    data: String,
+}
+
+fn strip_screen_only_state(state: &mut Value) {
+    if let Some(fields) = state.as_object_mut() {
+        for field in [
+            "_legend_placement",
+            "_legend_order",
+            "_legend_size",
+            "_axis_title_preview",
+            "_axis_multiplier_preview",
+        ] {
+            fields.remove(field);
+        }
+    }
+    for field in ["_edit_config", "_presentation_profile"] {
+        if let Some(config) = state[field].as_object_mut() {
+            config.retain(|key, _| {
+                !key.starts_with("legend_") && !key.starts_with("_publication_legend")
+            });
+        }
+    }
+}
+
 impl LayoutCore {
+    pub fn workbook_panel_export_plan(
+        &self,
+        grid: [i32; 2],
+        gap: i32,
+        enabled: bool,
+        active: Option<&str>,
+        panels: &[(String, i32, i32, Option<[i32; 2]>)],
+    ) -> Result<(Vec<usize>, PanelExportPlan)> {
+        let mut order = Vec::new();
+        let mut sizes = Vec::new();
+        for (index, (identity, width, height, placement)) in panels.iter().enumerate() {
+            if !enabled && active != Some(identity.as_str()) {
+                continue;
+            }
+            let [row, column] = if enabled {
+                placement
+                    .ok_or_else(|| message(format!("Missing export placement for {identity}.")))?
+            } else {
+                [0, 0]
+            };
+            order.push(index);
+            sizes.push([*width, *height, row, column]);
+        }
+        Ok((order, self.panel_export_plan(grid, gap, &sizes)))
+    }
+
+    pub fn panel_export_plan(
+        &self,
+        [rows, columns]: [i32; 2],
+        gap: i32,
+        panels: &[[i32; 4]],
+    ) -> PanelExportPlan {
+        let width = panels
+            .iter()
+            .map(|panel| panel[0])
+            .max()
+            .unwrap_or(640)
+            .max(640);
+        let height = panels
+            .iter()
+            .map(|panel| panel[1])
+            .max()
+            .unwrap_or(420)
+            .max(420);
+        let [rows, columns, gap, width, height] =
+            [rows, columns, gap, width, height].map(i64::from);
+        let transforms = panels
+            .iter()
+            .map(|&[panel_width, panel_height, row, column]| {
+                (
+                    i64::from(column) * (width + gap),
+                    i64::from(row) * (height + gap),
+                    width as f64 / f64::from(panel_width.max(1)),
+                    height as f64 / f64::from(panel_height.max(1)),
+                )
+            })
+            .collect();
+        (
+            [width, height],
+            [
+                columns * width + (columns - 1) * gap,
+                rows * height + (rows - 1) * gap,
+            ],
+            transforms,
+        )
+    }
     // Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_layout.rs:918-951
     // Source file SHA-256: 1371d783abdd235b11bbfac147aa8d9be01511e73b42c1a75e2f270818d06e35
     pub fn validate_3d_state_json(&self, state_json: &str) -> Result<String> {
@@ -50,13 +157,8 @@ impl LayoutCore {
         projection.validate().map_err(message)?;
         let points: Vec<[f64; 2]> =
             serde_json::from_str(points_json).map_err(|e| message(e.to_string()))?;
-        serde_json::to_string(
-            &points
-                .into_iter()
-                .map(|p| projection.map(p, from_screen))
-                .collect::<Vec<_>>(),
-        )
-        .map_err(|e| message(e.to_string()))
+        serde_json::to_string(&projection.map_points(&points, from_screen))
+            .map_err(|e| message(e.to_string()))
     }
 
     pub fn series_identity_json(&self, graph: &str, series_json: &str) -> Result<String> {
@@ -72,27 +174,40 @@ impl LayoutCore {
         state_json: &str,
         data_layer: bool,
     ) -> Result<Option<String>> {
-        use sha2::{Digest, Sha256};
         let mut state: Value =
             serde_json::from_str(state_json).map_err(|e| message(e.to_string()))?;
+        if !self.screen_cache_eligible(&state) {
+            return Ok(None);
+        }
+        let mut digest = self.screen_key_digest(data_layer);
+        if data_layer {
+            strip_screen_only_state(&mut state);
+            digest.update(state.to_string().as_bytes());
+        } else {
+            digest.update(state_json.as_bytes());
+        }
+        Ok(Some(format!("{:x}", digest.finalize())))
+    }
+
+    fn screen_cache_eligible(&self, state: &Value) -> bool {
         let width = state["width"].as_f64().unwrap_or(0.);
         let height = state["height"].as_f64().unwrap_or(0.);
         let dpr = state["dpr"].as_f64().unwrap_or(0.);
-        if state["opaque"] != true
-            || !width.is_finite()
-            || !height.is_finite()
-            || !dpr.is_finite()
-            || width <= 0.
-            || height <= 0.
-            || dpr <= 0.
-            || (width * dpr).ceil() * (height * dpr).ceil() > 16_000_000.
-            || !self
+        state["opaque"] == true
+            && width.is_finite()
+            && height.is_finite()
+            && dpr.is_finite()
+            && width > 0.
+            && height > 0.
+            && dpr > 0.
+            && !((width * dpr).ceil() * (height * dpr).ceil() > 16_000_000.)
+            && self
                 .main_result
                 .as_ref()
                 .is_some_and(|r| r["result"]["main_scene"]["native_points"] == true)
-        {
-            return Ok(None);
-        }
+    }
+
+    fn screen_key_digest(&self, data_layer: bool) -> Sha256 {
         let mut digest = Sha256::new();
         digest.update(self.main_generation.to_le_bytes());
         if !data_layer {
@@ -107,26 +222,60 @@ impl LayoutCore {
                 }
             }
         }
-        if data_layer {
-            if let Some(state) = state.as_object_mut() {
-                state.remove("_legend_placement");
-                state.remove("_legend_order");
-                state.remove("_legend_size");
-                state.remove("_axis_title_preview");
-                state.remove("_axis_multiplier_preview");
-            }
-            for field in ["_edit_config", "_presentation_profile"] {
-                if let Some(config) = state[field].as_object_mut() {
-                    config.retain(|key, _| {
-                        !key.starts_with("legend_") && !key.starts_with("_publication_legend")
-                    });
-                }
-            }
-            digest.update(state.to_string().as_bytes());
-        } else {
-            digest.update(state_json.as_bytes());
+        digest
+    }
+
+    pub fn main_plot_navigation_frame(
+        &mut self,
+        mut state: Value,
+        bounds: Value,
+        cached: Option<FrameKey>,
+        inspection: bool,
+        interaction_ready: bool,
+    ) -> Option<NavigationFrame> {
+        if !self.screen_cache_eligible(&state) {
+            return None;
         }
-        Ok(Some(format!("{:x}", digest.finalize())))
+        let mut frame = self.screen_key_digest(false);
+        let generation = frame.clone().finalize().into();
+        if self
+            .navigation_keys
+            .as_ref()
+            .is_none_or(|keys| keys.generation != generation || keys.state != state)
+        {
+            state.sort_all_objects();
+            frame.update(state.to_string().as_bytes());
+            let mut data_state = state.clone();
+            if let Some(fields) = data_state.as_object_mut() {
+                fields.remove("_graphcalc_layer_revision");
+                fields.remove("_source_axis_titles");
+            }
+            strip_screen_only_state(&mut data_state);
+            let mut data = self.screen_key_digest(true);
+            data.update(data_state.to_string().as_bytes());
+            self.navigation_keys = Some(NavigationKeys {
+                generation,
+                state,
+                frame: format!("{:x}", frame.finalize()),
+                data: format!("{:x}", data.finalize()),
+            });
+        }
+        let keys = self.navigation_keys.as_ref().unwrap();
+        let view = bounds.to_string();
+        let (reuse, preproject) = cached.map_or((false, false), |(frame, previous_view)| {
+            let same_style = frame == keys.frame;
+            let same_view = previous_view == view;
+            (
+                same_style && same_view && interaction_ready && !inspection,
+                same_style && !same_view,
+            )
+        });
+        Some(NavigationFrame {
+            frame: (keys.frame.clone(), view.clone()),
+            data: (keys.data.clone(), view),
+            reuse,
+            preproject,
+        })
     }
 
     pub fn main_plot_grid(
@@ -179,6 +328,7 @@ impl LayoutCore {
         let result = crate::main_plot::prepare(&request).map_err(message)?;
         self.main_pick_index = None;
         self.main_ordered_line = false;
+        self.main_xyz = None;
         self.main_request = Some(request);
         let serialized = result.to_string();
         self.main_result = Some(result);
@@ -197,7 +347,10 @@ impl LayoutCore {
             .as_mut()
             .ok_or_else(|| message("No main scene"))?;
         request["camera"] = serde_json::json!(camera);
-        let result = crate::main_plot::prepare(request).map_err(message)?;
+        let result = match &self.main_xyz {
+            Some(sources) => crate::main_plot::prepare_xyz_samples(request, sources, false)?,
+            None => crate::main_plot::prepare(request).map_err(message)?,
+        };
         let serialized = result.to_string();
         self.main_result = Some(result);
         Ok(serialized)
@@ -241,10 +394,11 @@ impl LayoutCore {
             entry["style"] = styles[i].clone();
         }
         if reproject {
-            *result = if result["result"]["main_scene"]["retained_xyz"] == true {
-                crate::main_plot::prepare_render(request).map_err(message)?.0
-            } else {
-                crate::main_plot::prepare(request).map_err(message)?
+            let retained = result["result"]["main_scene"]["retained_xyz"] == true;
+            *result = match &self.main_xyz {
+                Some(sources) => crate::main_plot::prepare_xyz_samples(request, sources, retained)?,
+                None if retained => crate::main_plot::prepare_render(request).map_err(message)?.0,
+                None => crate::main_plot::prepare(request).map_err(message)?,
             };
             return Ok(result.to_string());
         }
@@ -271,8 +425,11 @@ impl LayoutCore {
     ) -> Result<String> {
         let request: Value =
             serde_json::from_str(request_json).map_err(|e| message(e.to_string()))?;
-        let result = crate::axes::compute_axis_plan(&request, units).map_err(message)?;
-        Ok(result.to_string())
+        Ok(self.axis_plan(&request, units)?.to_string())
+    }
+
+    pub fn axis_plan(&self, request: &Value, units: &dyn crate::units::UnitResolver) -> Result<Value> {
+        crate::axes::compute_axis_plan(request, units).map_err(message)
     }
 
     /// Qt measures glyphs on the target paint device; Rust owns the row rhythm.
@@ -302,20 +459,7 @@ impl LayoutCore {
         viewport: [f64; 2],
         minimum: [f64; 2],
     ) -> Result<(f64, f64)> {
-        if requested
-            .iter()
-            .chain(&viewport)
-            .chain(&minimum)
-            .any(|v| !v.is_finite() || *v <= 0.)
-        {
-            return Err(message("Invalid legend size"));
-        }
-        let bound = |i: usize| {
-            requested[i]
-                .max(minimum[i].min(viewport[i]))
-                .min(viewport[i])
-        };
-        Ok((bound(0), bound(1)))
+        crate::legend_layout::bound_size(requested, viewport, minimum)
     }
 
     /// Legacy repeated bindings have no object id. Distinguish their occurrences
@@ -366,6 +510,13 @@ impl LayoutCore {
         }
     }
 
+    pub fn legend_order_indices(&self, keys: Vec<String>, order: Vec<String>) -> Result<Vec<usize>> {
+        let ordered = self.legend_order(keys.clone(), order, None, true)?;
+        let indices: std::collections::HashMap<_, _> =
+            keys.iter().enumerate().map(|(index, key)| (key, index)).collect();
+        Ok(ordered.iter().map(|key| indices[key]).collect())
+    }
+
     pub fn science_plan_json(
         &self,
         request_json: &str,
@@ -373,8 +524,11 @@ impl LayoutCore {
     ) -> Result<String> {
         let request: Value =
             serde_json::from_str(request_json).map_err(|e| message(e.to_string()))?;
-        let result = crate::science::compute_science_plan(&request, units).map_err(message)?;
-        Ok(result.to_string())
+        Ok(self.science_plan(&request, units)?.to_string())
+    }
+
+    pub fn science_plan(&self, request: &Value, units: &dyn crate::units::UnitResolver) -> Result<Value> {
+        crate::science::compute_science_plan(request, units).map_err(message)
     }
 
     pub fn series_bindings_json(&self, state_json: &str, action_json: &str) -> Result<String> {
@@ -386,6 +540,11 @@ impl LayoutCore {
         Ok(result.to_string())
     }
 
+    pub fn series_bindings(&self, state: Value, action: Value) -> Result<Value> {
+        edit_series_bindings(serde_json::from_value(state).map_err(message)?, action)
+            .map_err(message)
+    }
+
     pub fn plot_edit_config_json(
         &self,
         snapshot_json: &str,
@@ -393,8 +552,20 @@ impl LayoutCore {
     ) -> Result<String> {
         let snapshot: Value =
             serde_json::from_str(snapshot_json).map_err(|e| message(e.to_string()))?;
-        let mut config: Value =
+        let config: Value =
             serde_json::from_str(defaults_json).map_err(|e| message(e.to_string()))?;
+        let count = snapshot["analysis"]["series"]
+            .as_array()
+            .map_or(1, Vec::len);
+        Ok(self.plot_edit_config(snapshot, config, count)?.to_string())
+    }
+
+    pub fn plot_edit_config(
+        &self,
+        snapshot: Value,
+        mut config: Value,
+        series_count: usize,
+    ) -> Result<Value> {
         if let Some(saved) = snapshot.get("plot_edit").and_then(|s| s.get("config")) {
             config
                 .as_object_mut()
@@ -436,11 +607,7 @@ impl LayoutCore {
             config["x_grid_subdivisions"] = Value::from(0);
             config["y_grid_subdivisions"] = Value::from(0);
             config["legend_columns"] = Value::from(1);
-            config["legend_rows"] = Value::from(
-                snapshot["analysis"]["series"]
-                    .as_array()
-                    .map_or(1, Vec::len),
-            );
+            config["legend_rows"] = Value::from(series_count);
             if let Some(fields) = presentation_profile(recipe["theme"].as_str().unwrap_or(""))
                 ["plot_edit"]
                 .as_object()
@@ -448,7 +615,114 @@ impl LayoutCore {
                 config.as_object_mut().unwrap().extend(fields.clone());
             }
         }
-        serde_json::to_string(&config).map_err(|e| message(e.to_string()))
+        Ok(config)
+    }
+
+    pub fn restore_panel_style(
+        &self,
+        saved: &Value,
+        recipe: &Value,
+        suggested: [String; 2],
+        current_bindings: &[String],
+    ) -> Result<Value> {
+        let edit = &saved["plot_edit"];
+        let mut updates = serde_json::Map::new();
+        for ((field, title), suggested) in
+            [("x_axis_label", "x_title"), ("y_axis_label", "y_title")]
+                .into_iter()
+                .zip(suggested)
+        {
+            let label = recipe[title]
+                .as_str()
+                .filter(|value| !value.is_empty())
+                .unwrap_or(&suggested);
+            updates.insert(field.into(), Value::from(label));
+        }
+        if recipe["show_grid"] != edit["config"]["grid_visible"] {
+            for field in ["grid_visible", "grid_major_visible"] {
+                updates.insert(field.into(), recipe["show_grid"].clone());
+            }
+        }
+        let chart_type = &recipe["chart_type"];
+        if saved.get("chart_type").is_some_and(|old| old != chart_type) {
+            let defaults = self.plot_edit_config(
+                serde_json::json!({"recipe": recipe}),
+                serde_json::json!({}),
+                1,
+            )?;
+            updates.insert("plot_type".into(), defaults["plot_type"].clone());
+        }
+        let mut result = serde_json::json!({"config": updates});
+        if let Some(keys) = edit["binding_keys"]
+            .as_array()
+            .filter(|keys| !keys.is_empty())
+        {
+            let styles = edit["series"]
+                .as_array()
+                .ok_or_else(|| message("Invalid panel series styles"))?;
+            let by_key: std::collections::HashMap<_, _> = keys
+                .iter()
+                .map(Value::as_str)
+                .zip(styles)
+                .filter_map(|(key, style)| key.map(|key| (key, style)))
+                .collect();
+            result["series"] = Value::Array(
+                current_bindings
+                    .iter()
+                    .map(|key| {
+                        by_key
+                            .get(key.as_str())
+                            .map_or_else(|| serde_json::json!({}), |style| (*style).clone())
+                    })
+                    .collect(),
+            );
+        }
+        Ok(result)
+    }
+
+    pub fn plot_edit_styles(
+        &self,
+        saved: &[Value],
+        saved_keys: &[String],
+        bindings: &[String],
+        current_bindings: &[String],
+        entry_ids: &[String],
+        palette: &[String],
+    ) -> Result<Vec<Value>> {
+        if palette.is_empty() {
+            return Err(message("CarbonPlot series palette is empty"));
+        }
+        let (lookup_keys, style_keys) = if bindings.is_empty() {
+            (saved_keys, saved_keys)
+        } else {
+            (bindings, current_bindings)
+        };
+        let by_key: std::collections::HashMap<_, _> = lookup_keys.iter().zip(saved).collect();
+        let shapes = ["circle", "square", "diamond", "triangle"];
+        Ok(entry_ids
+            .iter()
+            .enumerate()
+            .map(|(index, id)| {
+                if !style_keys.is_empty() {
+                    let key = if bindings.is_empty() {
+                        id
+                    } else {
+                        style_keys.get(index).unwrap_or(id)
+                    };
+                    return by_key
+                        .get(key)
+                        .map_or_else(|| serde_json::json!({}), |style| (*style).clone());
+                }
+                saved.get(index).cloned().unwrap_or_else(|| {
+                    serde_json::json!({
+                        "color": palette[index % palette.len()],
+                        "width": 2,
+                        "style": 1,
+                        "marker": {"shape": shapes[index % shapes.len()], "size": 9, "count": 120},
+                    })
+                })
+            })
+            .collect())
     }
 
     pub fn apply_plot_edit_json(
@@ -457,12 +731,21 @@ impl LayoutCore {
         config_json: &str,
         series_json: &str,
     ) -> Result<String> {
-        let mut snapshot: Value =
+        let snapshot: Value =
             serde_json::from_str(snapshot_json).map_err(|e| message(e.to_string()))?;
         let config: Value =
             serde_json::from_str(config_json).map_err(|e| message(e.to_string()))?;
         let series: Value =
             serde_json::from_str(series_json).map_err(|e| message(e.to_string()))?;
+        Ok(self.apply_plot_edit(snapshot, config, series)?.to_string())
+    }
+
+    pub fn apply_plot_edit(
+        &self,
+        mut snapshot: Value,
+        config: Value,
+        series: Value,
+    ) -> Result<Value> {
         let mode = config["plot_type"].as_i64().unwrap_or(2);
         let chart = match mode {
             0..=2 => "line_markers",
@@ -489,7 +772,7 @@ impl LayoutCore {
         // Config and series styles are intentionally lossless host documents.
         // Numerical analysis is never touched by a presentation edit.
         snapshot["plot_edit"] = serde_json::json!({"config": config, "series": series});
-        serde_json::to_string(&snapshot).map_err(|e| message(e.to_string()))
+        Ok(snapshot)
     }
 
     pub fn plot_edit_zero_bounds(
@@ -532,13 +815,40 @@ impl LayoutCore {
         automatic_json: &str,
         reset: bool,
     ) -> Result<String> {
-        let parse =
-            |text: &str| serde_json::from_str::<Value>(text).map_err(|e| message(e.to_string()));
-        let mut snapshot = parse(snapshot_json)?;
+        let snapshot = serde_json::from_str(snapshot_json).map_err(message)?;
+        Ok(self
+            .change_plot_edit_range(
+                snapshot,
+                axis,
+                || serde_json::from_str(range_json).map_err(message),
+                || serde_json::from_str(automatic_json).map_err(message),
+                reset,
+            )?
+            .to_string())
+    }
+
+    pub fn plot_edit_range(
+        &self,
+        snapshot: Value,
+        axis: &str,
+        range: [f64; 2],
+        automatic: [f64; 4],
+        reset: bool,
+    ) -> Result<Value> {
+        self.change_plot_edit_range(snapshot, axis, || Ok(range), || Ok(automatic), reset)
+    }
+
+    fn change_plot_edit_range(
+        &self,
+        mut snapshot: Value,
+        axis: &str,
+        range: impl FnOnce() -> Result<[f64; 2]>,
+        automatic: impl FnOnce() -> Result<[f64; 4]>,
+        reset: bool,
+    ) -> Result<Value> {
         let mut recipe: Recipe = serde_json::from_value(snapshot["recipe"].clone())
             .map_err(|e| message(e.to_string()))?;
-        let automatic: [f64; 4] =
-            serde_json::from_str(automatic_json).map_err(|e| message(e.to_string()))?;
+        let automatic = automatic()?;
         let mut bounds = recipe.view_bounds.unwrap_or(automatic);
         if !["x", "y"].contains(&axis) {
             return Err(message("Invalid axis"));
@@ -550,8 +860,7 @@ impl LayoutCore {
         if reset {
             bounds[offset..offset + 2].copy_from_slice(&automatic[offset..offset + 2]);
         } else {
-            let mut range: [f64; 2] =
-                serde_json::from_str(range_json).map_err(|e| message(e.to_string()))?;
+            let mut range = range()?;
             if range.iter().any(|v| !v.is_finite()) || range[0] >= range[1] {
                 return Err(message("Invalid axis range"));
             }
@@ -579,6 +888,6 @@ impl LayoutCore {
             };
         recipe.validate().map_err(message)?;
         snapshot["recipe"] = serde_json::to_value(recipe).unwrap();
-        Ok(snapshot.to_string())
+        Ok(snapshot)
     }
 }

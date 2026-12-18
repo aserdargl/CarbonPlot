@@ -65,11 +65,13 @@ kullanıldı. `target/` .gitignore kapsamındadır. Pytest 9.2.0, önceki aşama
 bulunduğu dosya `target/py-env/Lib/site-packages/pytest/__init__.py`.
 NumPy 2.5.4 taban site-packages'den bulunur.
 
-Bu aşamada yalnız bu CarbonPlot venv'ine şu komutla PyQt6 kuruldu:
+Windows'ta bu koşuyu tekrarlamak için [Aşama 4a](STAGE4A_VALIDATION.md)
+belgesindeki `_x` sanal ortamını oluşturun ve doğrulanan Qt sürümlerini kurun.
 
 ```powershell
-target/py-env/Scripts/python.exe -m pip install PyQt6
-target/py-env/Scripts/python.exe -m pytest tests_py -q
+$venv = 'C:/test/test_carbonplot/temp_test_x/stage4_python_env_x'
+& "$venv/Scripts/python.exe" -m pip install PyQt6==6.12.1 PyQt6-Qt6==6.12.0 PyQt6-sip==13.13.1
+& "$venv/Scripts/python.exe" -m pytest tests_py -q
 ```
 
 PyQt6 6.12.1, Qt 6.12.0, PyQt6-sip 13.13.1.
@@ -115,9 +117,12 @@ geçersiz path indeksleri, boş scene, QPIC 23/24/unknown/mismatched shape,
 20.000 noktalı tiles × DPR 1/1.25/1.5/2, marker stamp 5.000/99.999/100.000/
 120.000 ve hatalı sprite boyutu kapsanır. Ayrı davranış testinde 1.000.000
 marker'ın stamp çıktısı ve tam çözünürlüklü marker sayısı da doğrulanır.
-Makine kanıtı: `target/stage4b_comparison.json`.
+Özgün makine kanıtı
+`C:/test/test_carbonplot/test_assets/legacy_validation_archives/stage4-comparisons/stage4b_comparison.json`
+altında. Sonraki Windows koşuları `C:/test/test_carbonplot/temp_test_x/python_comparison_x` altına yazar.
 
-Oracle: `D:/MySoftware/Datenburg/.venv/Lib/site-packages/datenburg_accel/datenburg_accel.cp314-win_amd64.pyd`.
+Sabit karşılaştırma referansı
+`C:/test/test_carbonplot/test_assets/carbonplot/oracles/2026-11-14/datenburg_accel.cp314-win_amd64.pyd`.
 SHA-256: `685f7428e4308ab90546a78f65bcc2d75e3527aae230b8832864ab64d68a9b6c`.
 Önceki Python comparison testi ayrıca **2.713 karşılaştırma, sıfır fark** geçti.
 

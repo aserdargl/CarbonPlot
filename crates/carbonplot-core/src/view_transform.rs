@@ -5,6 +5,8 @@ use serde_json::{json, Value};
 type Point = Option<[f64; 2]>;
 
 const WELCH_SEGMENT_LENGTH: usize = 256;
+pub const VIEW_TRANSFORM_PLOT_TYPES: [i64; 5] = [0, 1, 2, 7, 8];
+pub const VIEW_TRANSFORM_MODES: [&str; 4] = ["fft", "welch_psd", "derivative", "phase"];
 
 #[derive(Default)]
 pub(crate) struct ViewTransform {
@@ -16,17 +18,17 @@ pub(crate) struct ViewTransform {
 
 impl ViewTransform {
     pub(crate) fn from_config(config: &Value) -> Self {
-        if !matches!(config["plot_type"].as_i64(), Some(0 | 1 | 2 | 7 | 8)) {
+        if !config["plot_type"]
+            .as_i64()
+            .is_some_and(|kind| VIEW_TRANSFORM_PLOT_TYPES.contains(&kind))
+        {
             return Self::default();
         }
         let mapping = &config["carbon_view_transform"];
-        let mode = match mapping["mode"].as_str() {
-            Some("fft") => "fft",
-            Some("welch_psd") => "welch_psd",
-            Some("derivative") => "derivative",
-            Some("phase") => "phase",
-            _ => "original",
-        };
+        let mode = VIEW_TRANSFORM_MODES
+            .into_iter()
+            .find(|&mode| Some(mode) == mapping["mode"].as_str())
+            .unwrap_or("original");
         Self {
             mode,
             subtract_mean: mapping["subtract_mean"] == true,
@@ -36,7 +38,7 @@ impl ViewTransform {
     }
 
     pub(crate) fn active(&self) -> bool {
-        matches!(self.mode, "fft" | "welch_psd" | "derivative" | "phase")
+        VIEW_TRANSFORM_MODES.contains(&self.mode)
             || self.subtract_mean
             || self.log_x
             || self.log_y

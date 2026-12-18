@@ -6,6 +6,23 @@
     clippy::identity_op,
     clippy::items_after_test_module
 )]
+pub mod clip_capture;
+pub mod contour;
+pub mod dash_pattern;
+pub mod gradient;
+pub mod hairline;
+pub mod heatmap;
+pub mod matrix;
+pub mod main_line_policy;
+pub mod ordered_strokes;
+pub mod polyline_dash;
+pub mod polyline_outline;
+pub mod projection;
+pub mod raster_colors;
+pub mod raster_view;
+pub mod strip_plan;
+pub mod wide_stroke;
+
 use serde_json::Value;
 // Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_paint.rs:4-30
 // Source file SHA-256: 5ea3bb9cf0628819f64cd332a55a64646b4b41c6a742295b0acd5d9012461b2d
@@ -38,6 +55,10 @@ pub fn carbon_plot_heatmap_pick_cells(
     }
     let row = last_start(plot[1], plot[3] / shape[0] as f64, shape[0], position[1]);
     let column = last_start(plot[0], plot[2] / shape[1] as f64, shape[1], position[0]);
+    heatmap_neighbors(row, column)
+}
+
+fn heatmap_neighbors(row: Option<usize>, column: Option<usize>) -> Vec<(usize, usize)> {
     let (Some(row), Some(column)) = (row, column) else {
         return Vec::new();
     };
@@ -90,22 +111,7 @@ pub fn heatmap_colors(
                     } else {
                         (value - low) / denominator
                     };
-                    let rgb = match stops.len() {
-                        0 => [2, 132, 199],
-                        1 => stops[0],
-                        count => {
-                            // Python min(1, NaN) returns 1; retain its clamp behavior.
-                            let clamped = if t.is_nan() { 1. } else { t.clamp(0., 1.) };
-                            let scaled = clamped * (count - 1) as f64;
-                            let index = (scaled.floor() as usize).min(count - 2);
-                            let fraction = scaled - index as f64;
-                            std::array::from_fn(|channel| {
-                                let a = stops[index][channel] as f64;
-                                let b = stops[index + 1][channel] as f64;
-                                (a + (b - a) * fraction).round_ties_even() as u8
-                            })
-                        }
-                    };
+                    let rgb = raster_colors::sample_rgb(stops, t);
                     Some(
                         0xff00_0000
                             | ((rgb[0] as u32) << 16)

@@ -13,6 +13,71 @@ use std::collections::HashSet;
 
 const MIN_TOP_TICK_SPACING_NORM: f64 = 0.075;
 
+#[derive(Default)]
+pub struct LinearAxisExtrema {
+    pub x: Option<[f64; 2]>,
+    pub y: Option<[f64; 2]>,
+}
+
+impl LinearAxisExtrema {
+    pub fn add_point(&mut self, x: Option<f64>, y: f64, errors: [Option<f64>; 2]) {
+        if !y.is_finite() {
+            return;
+        }
+        self.add_x(x);
+        extend_range(&mut self.y, y);
+        for value in errors.into_iter().flatten() {
+            extend_range(&mut self.y, value);
+        }
+    }
+
+    pub fn add_x(&mut self, x: Option<f64>) {
+        if let Some(x) = x {
+            extend_range(&mut self.x, x);
+        }
+    }
+}
+
+fn extend_range(range: &mut Option<[f64; 2]>, value: f64) {
+    if value.is_finite() {
+        let [low, high] = range.get_or_insert([value, value]);
+        // Keep the first observation on ties, including signed zero.
+        if value < *low {
+            *low = value;
+        }
+        if value > *high {
+            *high = value;
+        }
+    }
+}
+
+pub struct ReplicateErrorPolicy {
+    pub bars_visible: bool,
+    pub uses_saved_direction: bool,
+    pub horizontal_extent: bool,
+    pub vertical_extent: bool,
+}
+
+pub fn replicate_error_policy(
+    mode: &str,
+    chart: &str,
+    display: &str,
+    saved_bars: Option<bool>,
+    saved_direction: Option<&str>,
+) -> ReplicateErrorPolicy {
+    let uses_saved_direction = mode.ends_with("_xy")
+        && matches!(chart, "line_markers" | "smooth_markers" | "line" | "scatter");
+    let direction = if uses_saved_direction { saved_direction } else { None };
+    let bars_visible = saved_bars.unwrap_or(matches!(display, "both" | "bars"));
+    ReplicateErrorPolicy {
+        bars_visible,
+        uses_saved_direction,
+        horizontal_extent: bars_visible && direction != Some("y"),
+        // A confidence band still contributes its vertical range with X-only bars.
+        vertical_extent: direction != Some("x") || matches!(display, "both" | "band"),
+    }
+}
+
 /// The left Y zero owns a shared bottom-left origin. Keep separate zeros
 /// when panning/reversal places them on different parts of the frame.
 pub fn shared_origin_labels(x: [f64; 4], y: [f64; 4]) -> bool {
@@ -529,6 +594,106 @@ pub(crate) fn fixed_axis_ticks(
         }
     }
     (major, minor)
+}
+
+/// Workbook Cartesian ticks preserve the older clipped range and spacing rules.
+/// The advanced axis plan uses a different rounding policy for its own ticks.
+fn cartesian_automatic_ticks(mut lo: f64, mut hi: f64, target_count: usize) -> Vec<f64> {
+    if !lo.is_finite() || !hi.is_finite() {
+        return vec![0., 1.];
+    }
+    if hi <= lo + 1e-12 {
+        let delta = 1.0_f64.max(lo.abs() * 0.1);
+        lo -= delta;
+        hi += delta;
+    }
+    let raw_step = (hi - lo) / target_count.max(2) as f64;
+    let magnitude = 10.0_f64.powf(raw_step.log10().floor());
+    let normalized = raw_step / magnitude;
+    let step = magnitude
+        * match normalized {
+            n if n <= 1.5 => 1.,
+            n if n <= 3. => 2.,
+            n if n <= 7. => 5.,
+            _ => 10.,
+        };
+    if !step.is_finite() || step <= 0. {
+        return vec![lo, hi];
+    }
+    let mut value = ((lo - 1e-12) / step).ceil() * step;
+    let mut ticks = Vec::new();
+    while value <= hi + step * 1e-6 && ticks.len() < 64 {
+        ticks.push(if value.abs() < step * 1e-9 { 0. } else { value });
+        value += step;
+    }
+    if ticks.is_empty() {
+        vec![lo, hi]
+    } else {
+        ticks
+    }
+}
+
+pub fn cartesian_linear_ticks(
+    lo: f64,
+    hi: f64,
+    target_count: usize,
+    step: f64,
+    subdivisions: usize,
+) -> (Vec<f64>, Vec<f64>) {
+    let major = if step > 0. {
+        fixed_axis_ticks(lo, hi, step, 0).0
+    } else {
+        cartesian_automatic_ticks(lo, hi, target_count)
+    };
+    let minor = if subdivisions == 0 {
+        Vec::new()
+    } else {
+        let step = match major.as_slice() {
+            [first, second, ..] => second - first,
+            _ => hi - lo,
+        };
+        fixed_axis_ticks(lo, hi, step, subdivisions).1
+    };
+    (major, minor)
+}
+
+/// Return transformed tick coordinates in the same order as the painter.
+pub fn cartesian_log_ticks(lo: f64, hi: f64, grid: bool) -> Option<Vec<(f64, bool)>> {
+    if hi < lo {
+        return Some(Vec::new());
+    }
+    let start = lo.floor();
+    let end = hi.ceil();
+    // Also cover padding just outside the logarithms of finite f64 data.
+    if !start.is_finite() || !end.is_finite() || start < -1024. || end > 1024. {
+        return None;
+    }
+    let (start, end) = (start as i32, end as i32);
+    let minor = grid && end - start <= 8;
+    let mut ticks = Vec::new();
+    for exponent in start..=end {
+        let coordinate = f64::from(exponent);
+        if coordinate >= lo && coordinate <= hi {
+            ticks.push((coordinate, true));
+        }
+        if minor {
+            for multiplier in [2.0_f64, 5.] {
+                let coordinate = coordinate + multiplier.log10();
+                if coordinate > lo && coordinate < hi {
+                    ticks.push((coordinate, false));
+                }
+            }
+        }
+    }
+    Some(ticks)
+}
+
+pub fn cartesian_category_ticks(lo: f64, hi: f64, count: usize, slots: usize) -> Vec<usize> {
+    let step = count.div_ceil(slots.max(2)).max(1);
+    (0..count)
+        .step_by(step)
+        .filter(|&index| lo - 0.5 <= index as f64 && index as f64 <= hi + 0.5)
+        .collect()
 }
 
 fn build_workbook_linear_ticks(
@@ -1718,6 +1883,47 @@ use crate::test_units::TestUnits;
 #[cfg(test)]
 mod tests {
     #[test]
+    fn linear_axis_extrema_skip_invalid_observations_and_include_vertical_errors() {
+        let mut bounds = super::LinearAxisExtrema::default();
+        bounds.add_point(Some(999.), f64::NAN, [Some(-999.), Some(999.)]);
+        bounds.add_point(Some(-0.), 8., [Some(4.), Some(11.)]);
+        bounds.add_point(Some(0.), 6., [Some(f64::INFINITY), None]);
+        bounds.add_point(None, 2., [None, Some(7.)]);
+        assert_eq!(bounds.x.unwrap().map(f64::to_bits), [(-0_f64).to_bits(); 2]);
+        assert_eq!(bounds.y, Some([2., 11.]));
+    }
+
+    #[test]
+    fn replicate_axis_extents_preserve_band_and_chart_direction_rules() {
+        use super::replicate_error_policy;
+
+        let x_only = replicate_error_policy("mean_xy", "line", "bars", None, Some("x"));
+        assert!(x_only.horizontal_extent && !x_only.vertical_extent);
+        let band = replicate_error_policy("mean_xy", "line", "both", None, Some("x"));
+        assert!(band.horizontal_extent && band.vertical_extent);
+        let no_bars = replicate_error_policy("mean_xy", "scatter", "both", Some(false), Some("y"));
+        assert!(!no_bars.bars_visible && !no_bars.horizontal_extent && no_bars.vertical_extent);
+        let grouped = replicate_error_policy("mean_xy", "grouped_bar", "bars", None, Some("x"));
+        assert!(!grouped.uses_saved_direction && grouped.vertical_extent);
+    }
+
+    #[test]
+    fn cartesian_grid_preserves_tick_order_and_uses_actual_major_spacing() {
+        let (major, minor) = super::cartesian_linear_ticks(0.1, 1.1, 6, 0.36, 2);
+        assert_eq!(major, [0.36, 0.72, 1.08]);
+        assert_eq!(minor, super::fixed_axis_ticks(0.1, 1.1, major[1] - major[0], 2).1);
+        assert_eq!(
+            super::cartesian_linear_ticks(0., 0., 6, 0., 0).0,
+            [-1., -0.5, 0., 0.5, 1.]
+        );
+        assert_eq!(
+            super::cartesian_log_ticks(-0.1, 1., true).unwrap(),
+            [(0., true), (2.0_f64.log10(), false), (5.0_f64.log10(), false), (1., true)]
+        );
+        assert_eq!(super::cartesian_category_ticks(0.6, 7.5, 9, 3), [3, 6]);
+    }
+
+    #[test]
     fn workbook_power_only_changes_eligible_tick_text() {
         let mut input = json!({"x_is_numeric": true, "series": [{"enabled": true,
             "points": [{"x": 10000., "y": 1.}, {"x": 40000., "y": 10.}]}]});
@@ -1999,4 +2205,50 @@ mod temperature_unit_guard_tests {
             }
         }
     }
+}
+/// Derive the Cartesian frame from font measurements supplied by the desktop renderer.
+pub fn cartesian_margins(
+    advanced: bool,
+    sized_text: bool,
+    title: bool,
+    top_x: bool,
+    gap: f64,
+    [top_min, top_max]: [f64; 2],
+    [tick_font, label_font, number_width]: [f64; 3],
+    title_height: f64,
+    right_labels: Option<f64>,
+) -> ([f64; 4], f64, f64, f64) {
+    let mut top: f64 = if title { 36. } else { 18. };
+    if sized_text && title {
+        top = top.max(title_height + 15.);
+    }
+    if advanced && top_x {
+        top += 38.;
+    }
+    top = top.max(top_max.min(top_min.max(18.)));
+
+    let mut left: f64 = 68.;
+    let mut bottom: f64 = 52.;
+    let mut tick_left = 4.;
+    let mut tick_height = 18.;
+    let mut label_height = 20.;
+    if sized_text {
+        tick_height = (tick_font + 2.).max(20.);
+        label_height = label_font + 2.;
+        if advanced {
+            tick_left = label_font + 15.;
+            bottom = bottom.max(tick_font + label_font + 25.);
+        } else {
+            tick_left = label_font + 13. + gap;
+            left = left.max(tick_left + number_width + 15.);
+            bottom = bottom.max(tick_font + label_font + 23. + gap);
+        }
+    }
+    if advanced {
+        bottom = (bottom + gap).max(0.);
+        tick_left = (tick_left + gap).max(0.);
+        left = left.max(tick_left + number_width + if sized_text { 15. } else { 12. });
+    }
+    let right = right_labels.map_or(22., |width| (width + label_font + 26.).max(68.));
+    ([left, top, right, bottom], tick_left, tick_height, label_height)
 }

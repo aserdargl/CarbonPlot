@@ -73,17 +73,7 @@ enum Action {
     Replace {
         cells: Vec<Vec<String>>,
     },
-    Spreadsheet {
-        id: String,
-        cells: Vec<Vec<String>>,
-        state: serde_json::Value,
-        rows: usize,
-        columns: usize,
-        #[serde(default)]
-        column_widths: Vec<(usize, i32)>,
-        #[serde(default)]
-        row_heights: Vec<(usize, i32)>,
-    },
+    Spreadsheet(SpreadsheetEdit),
     Remove {
         id: String,
     },
@@ -98,6 +88,41 @@ enum Action {
     },
     Undo,
     Redo,
+}
+
+#[derive(Deserialize)]
+struct SpreadsheetEdit {
+    id: String,
+    cells: Vec<Vec<String>>,
+    state: serde_json::Value,
+    rows: usize,
+    columns: usize,
+    #[serde(default)]
+    column_widths: Vec<(usize, i32)>,
+    #[serde(default)]
+    row_heights: Vec<(usize, i32)>,
+}
+
+impl SpreadsheetEdit {
+    fn apply(self, sheet: &mut Sheet) -> bool {
+        let cells_changed = sheet.cells != self.cells;
+        if cells_changed || sheet.datasheet_state.as_ref() != Some(&self.state) {
+            sheet.record_edit();
+            sheet.cells = self.cells;
+            sheet.datasheet_state = Some(self.state);
+            sheet.rows = self.rows;
+            sheet.columns = self.columns;
+        }
+        sheet.column_widths = self.column_widths
+            .into_iter()
+            .filter(|(i, size)| *i < sheet.columns && (25..=2000).contains(size))
+            .collect();
+        sheet.row_heights = self.row_heights
+            .into_iter()
+            .filter(|(i, size)| *i < sheet.rows && (15..=1000).contains(size))
+            .collect();
+        cells_changed
+    }
 }
 
 fn trim_cells(mut cells: Vec<Vec<String>>) -> Vec<Vec<String>> {
@@ -119,13 +144,28 @@ fn valid_name(name: &str) -> bool {
 }
 
 impl Document {
+    fn prepare_spreadsheet(&self, mut edit: SpreadsheetEdit) -> Result<(usize, SpreadsheetEdit)> {
+        let index = self.sheets.iter().position(|sheet| sheet.id == edit.id)
+            .ok_or("Worksheet no longer exists.")?;
+        edit.cells = trim_cells(edit.cells);
+        if edit.rows < edit.cells.len()
+            || edit.cells.iter().any(|row| row.len() > edit.columns)
+            || edit.rows > 1_000_000
+            || edit.columns > 16_384
+        {
+            return Err("Invalid spreadsheet dimensions.".into());
+        }
+        Ok((index, edit))
+    }
+
     fn active_mut(&mut self) -> std::result::Result<&mut Sheet, String> {
         self.sheets
             .iter_mut()
             .find(|sheet| sheet.id == self.active)
             .ok_or_else(|| "No active worksheet.".into())
     }
-    fn apply(&mut self, action: Action) -> std::result::Result<(), String> {
+    fn apply(&mut self, action: Action) -> std::result::Result<WorkbookActionImpact, String> {
+        let mut impact = WorkbookActionImpact::default();
         match action {
             Action::Add { name, cells } => {
                 let cleaned: String = name
@@ -162,6 +202,7 @@ impl Document {
                     ..Default::default()
                 });
                 self.active = id;
+                impact.invalidate_plots = true;
             }
             Action::Select { id } => {
                 if !self.sheets.iter().any(|sheet| sheet.id == id) {
@@ -192,6 +233,8 @@ impl Document {
             Action::Replace { cells } => {
                 let cells = trim_cells(cells);
                 let sheet = self.active_mut()?;
+                impact.invalidate_plots = true;
+                impact.linked_sheet = Some(sheet.id.clone());
                 if sheet.cells != cells {
                     sheet.record_edit();
                     sheet.cells = cells;
@@ -204,46 +247,9 @@ impl Document {
                         .max(sheet.cells.iter().map(Vec::len).max().unwrap_or(0));
                 }
             }
-            Action::Spreadsheet {
-                id,
-                cells,
-                state,
-                rows,
-                columns,
-                column_widths,
-                row_heights,
-            } => {
-                let sheet = self
-                    .sheets
-                    .iter_mut()
-                    .find(|sheet| sheet.id == id)
-                    .ok_or("Worksheet no longer exists.")?;
-                let cells = trim_cells(cells);
-                if rows < cells.len()
-                    || cells.iter().any(|row| row.len() > columns)
-                    || rows > 1_000_000
-                    || columns > 16_384
-                {
-                    return Err("Invalid spreadsheet dimensions.".into());
-                }
-                if sheet.cells != cells || sheet.datasheet_state.as_ref() != Some(&state) {
-                    sheet.record_edit();
-                    sheet.cells = cells;
-                    sheet.datasheet_state = Some(state);
-                    if sheet.rows != rows {
-                        sheet.row_heights.clear();
-                    }
-                    sheet.rows = rows;
-                    sheet.columns = columns;
-                }
-                sheet.column_widths = column_widths
-                    .into_iter()
-                    .filter(|(i, size)| *i < sheet.columns && (25..=2000).contains(size))
-                    .collect();
-                sheet.row_heights = row_heights
-                    .into_iter()
-                    .filter(|(i, size)| *i < sheet.rows && (15..=1000).contains(size))
-                    .collect();
+            Action::Spreadsheet(edit) => {
+                let (index, edit) = self.prepare_spreadsheet(edit)?;
+                impact.spreadsheet_changed = Some(edit.apply(&mut self.sheets[index]));
             }
             Action::Remove { id } => {
                 if self.sheets.len() <= 1 {
@@ -258,6 +264,8 @@ impl Document {
                 if self.active == id {
                     self.active = self.sheets[index.min(self.sheets.len() - 1)].id.clone();
                 }
+                impact.invalidate_plots = true;
+                impact.linked_sheet = Some(id);
             }
             Action::Grow { rows, columns } => {
                 let sheet = self.active_mut()?;
@@ -287,6 +295,8 @@ impl Document {
             Action::Undo | Action::Redo => {
                 let undo = matches!(action, Action::Undo);
                 let sheet = self.active_mut()?;
+                impact.invalidate_plots = true;
+                impact.linked_sheet = Some(sheet.id.clone());
                 let previous = if undo {
                     sheet.undo.pop()
                 } else {
@@ -304,6 +314,6 @@ impl Document {
                 }
             }
         }
-        Ok(())
+        Ok(impact)
     }
 }

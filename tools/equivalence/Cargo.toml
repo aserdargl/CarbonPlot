@@ -24,6 +24,7 @@ name = "carbonplot-stage2-equivalence"
 path = "src/main.rs"
 
 [dependencies]
+proc-macro2 = "1"
 sha2 = "0.10"
 serde = { version = "1", features = ["derive"] }
 rayon = "1.10"
