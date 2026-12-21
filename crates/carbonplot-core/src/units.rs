@@ -1,4 +1,36 @@
-//! Catalog-free temperature boundary. The host owns aliases and dimension checks.
+//! Host-provided temperature conversions or the optional embedded catalog.
+#[cfg(feature = "unit-catalog")]
+#[derive(Debug, Default, Clone, Copy)]
+pub struct CatalogUnits;
+
+/// Original worksheet diagnostics for transport adapters.
+#[cfg(feature = "unit-catalog")]
+pub fn catalog_affine(unit: &str) -> std::result::Result<(f64, f64), String> {
+    crate::unit_catalog::temperature_unit_kelvin_affine(unit)
+}
+
+#[cfg(feature = "unit-catalog")]
+impl UnitResolver for CatalogUnits {
+    fn temperature_affine(&self, unit: &str) -> Result<KelvinAffine> {
+        let (scale, offset) = catalog_affine(unit).map_err(|_| {
+            if crate::unit_catalog::Unit::parse(unit.trim()).is_ok() {
+                Error::IncompatibleDimension(unit.into())
+            } else {
+                Error::UnknownUnit(unit.into())
+            }
+        })?;
+        KelvinAffine::new(scale, offset)
+    }
+}
+
+#[cfg(all(test, feature = "unit-catalog"))]
+#[test]
+fn catalog_temperature() {
+    let resolve = |u| CatalogUnits.temperature_affine(u);
+    assert!((resolve("degF").unwrap().to_kelvin(32.) - 273.15).abs() < 1e-10);
+    assert!(matches!(resolve("m"), Err(Error::IncompatibleDimension(_))));
+    assert!(matches!(resolve("unknown"), Err(Error::UnknownUnit(_))));
+}
 use crate::{Error, Result};
 
 /// A validated transform: kelvin = value * scale + offset.

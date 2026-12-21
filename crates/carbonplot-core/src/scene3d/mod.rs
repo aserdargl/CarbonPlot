@@ -101,7 +101,9 @@ pub fn project_category_tick(
         return Err("float division by zero");
     }
     let s = t * start[3] / w;
-    Ok(Some(std::array::from_fn(|i| start[i] + s * (end[i] - start[i]))))
+    Ok(Some(std::array::from_fn(|i| {
+        start[i] + s * (end[i] - start[i])
+    })))
 }
 
 /// Keep major ticks first, suppressing minor ticks within 45 logical pixels of a painted tick.
@@ -113,9 +115,11 @@ pub fn visible_axis_ticks(ticks: &[([f64; 2], bool)], ratio: f64) -> Vec<(usize,
                 continue;
             }
             let point = [pixel[0] / ratio, pixel[1] / ratio];
-            if minor && visible.iter().any(|(_, other)| {
-                (point[0] - other[0]).abs() + (point[1] - other[1]).abs() < 45.
-            }) {
+            if minor
+                && visible.iter().any(|(_, other)| {
+                    (point[0] - other[0]).abs() + (point[1] - other[1]).abs() < 45.
+                })
+            {
                 continue;
             }
             visible.push((index, point));
@@ -184,7 +188,10 @@ pub fn axis_title_placement(
         }
     }
     let distance = distance + gap - 2.;
-    (std::array::from_fn(|i| center[i] + normal[i] * distance), width)
+    (
+        std::array::from_fn(|i| center[i] + normal[i] * distance),
+        width,
+    )
 }
 
 pub fn fit_axis_title(
@@ -365,7 +372,9 @@ impl Camera {
         ]
         .iter()
         .all(|v| v.is_finite())
-            || self.view_up.is_some_and(|up| !up.iter().all(|v| v.is_finite()) || dot(up,up) < 1e-20)
+            || self
+                .view_up
+                .is_some_and(|up| !up.iter().all(|v| v.is_finite()) || dot(up, up) < 1e-20)
             || self.pitch.abs() > 90.
             || !(0.05..=40.).contains(&self.zoom)
             || self.pan.iter().any(|v| v.abs() > 20.)
@@ -562,15 +571,28 @@ mod tests {
         assert_eq!(scene.sample_count, 9);
         assert!(!scene.triangles.is_empty());
         assert!(!scene.lines.is_empty());
-        for index in scene.triangles.iter().flatten().copied()
+        for index in scene
+            .triangles
+            .iter()
+            .flatten()
+            .copied()
             .chain(scene.lines.iter().flat_map(|&(a, b)| [a, b]))
         {
             let [x, y, _] = scene.vertices[index].raw;
             assert!((2.0..=7.0).contains(&x) && (3.0..=5.0).contains(&y));
         }
-        let packet: Value = serde_json::from_str(&scene.frame_json(
-            &scene.camera_json(), 500, 400, r#"{"mode":"surface"}"#, true,
-        ).unwrap()).unwrap();
+        let packet: Value = serde_json::from_str(
+            &scene
+                .frame_json(
+                    &scene.camera_json(),
+                    500,
+                    400,
+                    r#"{"mode":"surface"}"#,
+                    true,
+                )
+                .unwrap(),
+        )
+        .unwrap();
         assert_eq!(packet["samples"].as_array().unwrap().len(), 1);
         assert_eq!(packet["samples"][0]["source_index"], 4);
         assert_eq!(packet["point_count"], 9);
@@ -608,11 +630,17 @@ mod tests {
             r#"{"series":[{"points":[[1,0,0],[10,0,0],[100,5,4]]}],"mode":"points","log_axes":[true,false,false]}"#,
         ).unwrap();
         let style = r#"{"mode":"points","annotation_x_boundaries":[10,0,101]}"#;
-        for camera in [scene.camera_json(), scene.navigate_json("orbit", 80., 30.).unwrap()] {
-            let packet: Value = serde_json::from_str(
-                &scene.frame_json(&camera, 500, 400, style, false).unwrap()
-            ).unwrap();
-            assert_eq!(packet["annotation_x_boundaries"][0][0], packet["samples"][1]["point"]);
+        for camera in [
+            scene.camera_json(),
+            scene.navigate_json("orbit", 80., 30.).unwrap(),
+        ] {
+            let packet: Value =
+                serde_json::from_str(&scene.frame_json(&camera, 500, 400, style, false).unwrap())
+                    .unwrap();
+            assert_eq!(
+                packet["annotation_x_boundaries"][0][0],
+                packet["samples"][1]["point"]
+            );
             assert!(packet["annotation_x_boundaries"][1].is_null());
             assert!(packet["annotation_x_boundaries"][2].is_null());
         }

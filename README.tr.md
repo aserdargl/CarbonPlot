@@ -41,6 +41,12 @@ fn main() -> carbonplot_core::Result<()> {
 
 JSON çıktısında `supported` değeri `true` olur. Kartezyen grafik geometrisini `result.main_scene`, ölçüm noktalarını `result.analysis.series`, grafik ayarlarını ise `result.recipe` altında görebilirsiniz. İkinci bir sensörü karşılaştırmak için `entries` dizisine kendi X ve Y değerleriyle yeni bir seri ekleyin. Görünen adlar aynı olsa bile her seriye ayrı bir kimlik verin.
 
+## Geliştirme sürümünde tip güvenli XY verisi
+
+Depo kökünde `cargo run --locked -p carbonplot-core --example science` komutunu çalıştırın. [Örnek](crates/carbonplot-core/examples/science.rs), sonlu X ve Y değerlerini `&[f64]` olarak alır. `Chart::from_plot` veriyi doğrudan çizer. Nokta ayrıntılarını JSON olarak almak için `PlotRequest::snapshot` kullanın. Bu API’ler yukarıdaki etiketten sonra eklendi.
+
+İsteğe bağlı birim kataloğu ve NumPy desteği [mimari belgesinde](ARCHITECTURE.md), örnek ve test komutları [katkı rehberinde](CONTRIBUTING.md) yer alır.
+
 ## Hangi modülü kullanmalıyım?
 
 | Amaç | Modül | Özellikler |

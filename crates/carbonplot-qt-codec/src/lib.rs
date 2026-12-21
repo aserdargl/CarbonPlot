@@ -118,7 +118,7 @@ pub fn marker_picture(template: &[u8], points: &[f64], shape: &str) -> Option<Ve
         ]
         .concat(),
     );
-    for p in points.chunks_exact(2) {
+    for p in points.as_chunks::<2>().0 {
         out.extend_from_slice(&[opcode, payload_size as u8]);
         if opcode == 13 {
             out.extend_from_slice(&(offsets.len() as u32).to_be_bytes());
@@ -295,7 +295,10 @@ pub fn encode_elements(elements: &[(i32, [f64; 2])], last_move: usize) -> Vec<u8
 }
 
 pub fn encode_linear_contour(points: &[[f64; 2]]) -> Vec<u8> {
-    let elements = points.iter().enumerate().map(|(i, &point)| (i32::from(i != 0), point));
+    let elements = points
+        .iter()
+        .enumerate()
+        .map(|(i, &point)| (i32::from(i != 0), point));
     encode_path_elements(points.len(), elements, 0)
 }
 
@@ -345,7 +348,12 @@ fn decode_runs(data: &[u8], qt_replay: bool) -> Option<Vec<Vec<f64>>> {
     };
     let mut runs = Vec::<Vec<f64>>::new();
     let mut observed_move = 0;
-    for (index, element) in data[4..data.len() - 8].chunks_exact(20).enumerate() {
+    for (index, element) in data[4..data.len() - 8]
+        .as_chunks::<20>()
+        .0
+        .iter()
+        .enumerate()
+    {
         match element[..4] {
             [0, 0, 0, 0] => {
                 if qt_replay && runs.len() == 64 {
@@ -358,8 +366,8 @@ fn decode_runs(data: &[u8], qt_replay: bool) -> Option<Vec<Vec<f64>>> {
             _ => return None,
         }
         let run = runs.last_mut()?;
-        for value in element[4..].chunks_exact(8) {
-            let value = f64::from_be_bytes(value.try_into().ok()?);
+        for value in element[4..].as_chunks::<8>().0 {
+            let value = f64::from_be_bytes(*value);
             if qt_replay && !(value.is_finite() && value.abs() <= 1e100) {
                 return None;
             }

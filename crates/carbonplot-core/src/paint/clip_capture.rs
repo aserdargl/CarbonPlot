@@ -65,16 +65,22 @@ impl ClipCapture {
     }
 }
 
+impl Default for ClipCapture {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// Decode the QDataStream rectangle command. Qt stores inclusive bottom-right edges.
 pub fn region_rectangles(bytes: &[u8], count: usize) -> Option<ClipLayer> {
     if bytes.len() != count.checked_mul(16)?.checked_add(12)? || bytes[4..8] != [0, 0, 0, 10] {
         return None;
     }
     let mut rectangles = Vec::with_capacity(count);
-    for rectangle in bytes[12..].chunks_exact(16) {
+    for rectangle in bytes[12..].as_chunks::<16>().0 {
         let mut edges = [0; 4];
-        for (edge, bytes) in edges.iter_mut().zip(rectangle.chunks_exact(4)) {
-            *edge = i32::from_be_bytes(bytes.try_into().ok()?);
+        for (edge, bytes) in edges.iter_mut().zip(rectangle.as_chunks::<4>().0) {
+            *edge = i32::from_be_bytes(*bytes);
         }
         edges[2] = edges[2].checked_add(1)?;
         edges[3] = edges[3].checked_add(1)?;

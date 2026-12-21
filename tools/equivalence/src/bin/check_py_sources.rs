@@ -117,7 +117,7 @@ fn verify(source: &Path, carbonplot: &Path) -> io::Result<()> {
     for (original, adapted) in [(TRANSPORT, "transport.rs"), (UNITS, "unit_catalog.rs")] {
         let source = formatted_source(&source.join(original), &originals[original])?;
         let original_bodies = functions(&source)?;
-        let adapted_path = carbonplot.join("crates/carbonplot-py/src").join(adapted);
+        let adapted_path = carbonplot.join(if original == UNITS { "crates/carbonplot-core/src" } else { "crates/carbonplot-py/src" }).join(adapted);
         let adapted_bodies = functions(&fs::read_to_string(&adapted_path)?)?;
         let names: Vec<_> = if original == TRANSPORT {
             TRANSPORT_FUNCTIONS.to_vec()

@@ -12,6 +12,16 @@ Ordered series are clipped only outside the visible viewport plus a stroke gutte
 
 The chart renderer shares CarbonPlot’s hairline and wide-stroke implementations and blends data coverage onto the existing chart background. Each source point in the clipped range is projected. `Chart::render_scaled` lays out in logical pixels and rasterizes at the requested device scale. The separate stroke probe retains its Zeno path.
 
+## Workspace API
+
+Use `cargo test --locked -p carbonplot-headless-2d` from the root. The library provides three entry points alongside the linear CLI.
+
+- `Chart::from_plot` borrows a typed XY result. Series share the supplied style.
+- `PreparedChart::scaled` transforms finite columns once. Choose `AxisScale::Linear`, `Log10` or `SymLog(threshold)` independently. Log inputs must be positive. Views and tick spacing use transformed coordinates. Labels show original units.
+- `PreparedChart::outlines` accepts a single-series core request for modes 3 through 7. It draws geometry outlines, including error segments. Polygon fills, marker caps, outlier markers and categorical labels are omitted.
+
+Call `.chart(font, &options)` on prepared data before PNG, SVG or PDF output. The portable `viewport` module provides drag and wheel calculations for GUI hosts. The bundled native viewer uses Win32.
+
 ## Build and reproduce
 
 From this directory, build both Rust executables and run the comparison. The benchmark generates the shared fixtures, schedules both renderers, and writes `paired.json`. It uses the Datenburg virtual environment to render the Qt reference. Set `DATENBURG_PYTHON` to use a different interpreter with the same dependencies.

@@ -7,10 +7,7 @@ use carbonplot_core::paint::{
     polyline_dash::{self, DenseDash},
     polyline_outline::{Cap, Join, Stroke},
     projection::{self, ProjectedRun, SeriesProjection},
-    raster_colors,
-    raster_view,
-    strip_plan,
-    wide_stroke,
+    raster_colors, raster_view, strip_plan, wide_stroke,
 };
 use numpy::{
     ndarray::Array2, IntoPyArray, PyArray1, PyArray2, PyArrayMethods, PyReadonlyArray1,
@@ -22,39 +19,91 @@ use pyo3::types::{PyBytes, PyDict, PyFloat, PyInt, PyList, PySequence, PyTuple};
 
 #[pyfunction]
 pub fn _carbon_plot_strip_schedule<'py>(
-    py: Python<'py>, ordered: usize, series: usize, width: i32, device_bytes: usize,
-    full_format_supported: bool, plot: [f64; 2], margin: f64, scale: f64,
-) -> Option<(bool, Bound<'py, PyArray1<f64>>, Bound<'py, PyArray1<f64>>, Vec<[i32; 4]>)> {
-    let plan = strip_plan::schedule(ordered, series, width, device_bytes, full_format_supported, plot, margin, scale)?;
-    Some((plan.full_device, plan.lefts.into_pyarray(py), plan.rights.into_pyarray(py), plan.backings))
+    py: Python<'py>,
+    ordered: usize,
+    series: usize,
+    width: i32,
+    device_bytes: usize,
+    full_format_supported: bool,
+    plot: [f64; 2],
+    margin: f64,
+    scale: f64,
+) -> Option<(
+    bool,
+    Bound<'py, PyArray1<f64>>,
+    Bound<'py, PyArray1<f64>>,
+    Vec<[i32; 4]>,
+)> {
+    let plan = strip_plan::schedule(
+        ordered,
+        series,
+        width,
+        device_bytes,
+        full_format_supported,
+        plot,
+        margin,
+        scale,
+    )?;
+    Some((
+        plan.full_device,
+        plan.lefts.into_pyarray(py),
+        plan.rights.into_pyarray(py),
+        plan.backings,
+    ))
 }
 
 #[pyfunction]
 pub fn _carbon_plot_share_strip_projection(
-    full_device: bool, visits: usize, points: usize, antialias: bool, pens: Vec<(bool, f64)>, scale: f64,
+    full_device: bool,
+    visits: usize,
+    points: usize,
+    antialias: bool,
+    pens: Vec<(bool, f64)>,
+    scale: f64,
 ) -> Option<bool> {
     strip_plan::share_projection(full_device, visits, points, antialias, &pens, scale)
 }
 
 #[pyfunction]
-pub fn _carbon_plot_strip_workers(exporting: bool, scale: f64, full_device: bool, tasks: usize) -> usize {
+pub fn _carbon_plot_strip_workers(
+    exporting: bool,
+    scale: f64,
+    full_device: bool,
+    tasks: usize,
+) -> usize {
     strip_plan::worker_limit(exporting, scale, full_device, tasks)
 }
 
 #[pyfunction(signature = (color, dashed, width, cosmetic, has_mask, dash_alpha_override=None))]
 pub fn _carbon_plot_raster_stroke_colors(
-    color: [u16; 4], dashed: bool, width: f64, cosmetic: bool, has_mask: bool,
+    color: [u16; 4],
+    dashed: bool,
+    width: f64,
+    cosmetic: bool,
+    has_mask: bool,
     dash_alpha_override: Option<u16>,
 ) -> (u32, u32, u32) {
-    raster_colors::stroke_colors(color, dashed, width, cosmetic, has_mask, dash_alpha_override)
+    raster_colors::stroke_colors(
+        color,
+        dashed,
+        width,
+        cosmetic,
+        has_mask,
+        dash_alpha_override,
+    )
 }
 
 #[pyfunction]
-pub fn _carbon_plot_raster_stop_colors(stops: Vec<(f64, [u16; 4])>) -> Vec<(f64, (u16, u16, u16, u16))> {
-    stops.into_iter().map(|(position, rgba)| {
-        let [r, g, b, a] = raster_colors::premultiply(rgba);
-        (position, (r, g, b, a))
-    }).collect()
+pub fn _carbon_plot_raster_stop_colors(
+    stops: Vec<(f64, [u16; 4])>,
+) -> Vec<(f64, (u16, u16, u16, u16))> {
+    stops
+        .into_iter()
+        .map(|(position, rgba)| {
+            let [r, g, b, a] = raster_colors::premultiply(rgba);
+            (position, (r, g, b, a))
+        })
+        .collect()
 }
 
 #[pyfunction]
@@ -77,9 +126,18 @@ pub fn _carbon_plot_wide_pens_eligible(
     scale: f64,
     allow_dashes: bool,
 ) -> bool {
-    pens.into_iter().all(|(style, outline, brush, width, cosmetic)| {
-        raster_view::wide_pen_eligible(style, outline, brush, width, cosmetic, scale, allow_dashes)
-    })
+    pens.into_iter()
+        .all(|(style, outline, brush, width, cosmetic)| {
+            raster_view::wide_pen_eligible(
+                style,
+                outline,
+                brush,
+                width,
+                cosmetic,
+                scale,
+                allow_dashes,
+            )
+        })
 }
 
 #[pyclass(name = "_CarbonPlotProjectedRun", module = "carbonplot_native")]
@@ -121,10 +179,13 @@ pub fn _carbon_plot_decode_qt_replay_runs<'py>(
 }
 
 fn line_runs_to_python(py: Python<'_>, runs: Vec<Vec<f64>>) -> Vec<Bound<'_, PyArray2<f64>>> {
-    runs.into_iter().map(|run| {
-        Array2::from_shape_vec((run.len() / 2, 2), run)
-            .expect("interleaved line coordinates").into_pyarray(py)
-    }).collect()
+    runs.into_iter()
+        .map(|run| {
+            Array2::from_shape_vec((run.len() / 2, 2), run)
+                .expect("interleaved line coordinates")
+                .into_pyarray(py)
+        })
+        .collect()
 }
 
 #[pyfunction]
@@ -139,17 +200,19 @@ pub fn _carbon_plot_encode_linear_contour<'py>(
         let (points, _) = points.as_slice().ok()?.as_chunks();
         py.detach(|| carbonplot_qt_codec::encode_linear_contour(points))
     } else {
-        let rows: Vec<_> = points.as_array().rows().into_iter().map(|row| [row[0], row[1]]).collect();
+        let rows: Vec<_> = points
+            .as_array()
+            .rows()
+            .into_iter()
+            .map(|row| [row[0], row[1]])
+            .collect();
         py.detach(|| carbonplot_qt_codec::encode_linear_contour(&rows))
     };
     Some(PyBytes::new(py, &bytes))
 }
 
 #[pyfunction(signature = (style, has_override))]
-pub fn _carbon_plot_pen_dash_defaults(
-    style: Option<i64>,
-    has_override: bool,
-) -> Option<[f64; 2]> {
+pub fn _carbon_plot_pen_dash_defaults(style: Option<i64>, has_override: bool) -> Option<[f64; 2]> {
     dash_pattern::pen_dash_defaults(style, has_override)
 }
 
@@ -163,39 +226,56 @@ pub fn _carbon_plot_dash_pattern(
 ) -> PyResult<Option<([f64; 2], Vec<f64>)>> {
     let style = match py.get_type::<PyInt>().call1((style,)) {
         Ok(style) => style.extract::<i64>().ok(),
-        Err(error) if error.is_instance_of::<PyTypeError>(py) || error.is_instance_of::<PyValueError>(py) => None,
+        Err(error)
+            if error.is_instance_of::<PyTypeError>(py)
+                || error.is_instance_of::<PyValueError>(py) =>
+        {
+            None
+        }
         Err(error) => return Err(error),
     };
-    let saved = saved.map(|value| -> PyResult<_> {
-        let values = if let Ok(mapping) = value.cast::<PyDict>() {
-            [mapping.get_item("length")?, mapping.get_item("gap")?]
-        } else if (value.is_instance_of::<PyList>() || value.is_instance_of::<PyTuple>()) && value.len()? >= 2 {
-            [Some(value.get_item(0)?), Some(value.get_item(1)?)]
-        } else {
-            [None, None]
-        };
-        let mut numbers = [None; 2];
-        for (number, value) in numbers.iter_mut().zip(values) {
-            if let Some(value) = value {
-                match py.get_type::<PyFloat>().call1((value,)) {
-                    Ok(value) => {
-                        let value: f64 = value.extract()?;
-                        if value.is_infinite() {
-                            return Err(PyOverflowError::new_err("cannot convert float infinity to integer"));
+    let saved = saved
+        .map(|value| -> PyResult<_> {
+            let values = if let Ok(mapping) = value.cast::<PyDict>() {
+                [mapping.get_item("length")?, mapping.get_item("gap")?]
+            } else if (value.is_instance_of::<PyList>() || value.is_instance_of::<PyTuple>())
+                && value.len()? >= 2
+            {
+                [Some(value.get_item(0)?), Some(value.get_item(1)?)]
+            } else {
+                [None, None]
+            };
+            let mut numbers = [None; 2];
+            for (number, value) in numbers.iter_mut().zip(values) {
+                if let Some(value) = value {
+                    match py.get_type::<PyFloat>().call1((value,)) {
+                        Ok(value) => {
+                            let value: f64 = value.extract()?;
+                            if value.is_infinite() {
+                                return Err(PyOverflowError::new_err(
+                                    "cannot convert float infinity to integer",
+                                ));
+                            }
+                            *number = Some(value);
                         }
-                        *number = Some(value);
+                        Err(error)
+                            if error.is_instance_of::<PyTypeError>(py)
+                                || error.is_instance_of::<PyValueError>(py) => {}
+                        Err(error) => return Err(error),
                     }
-                    Err(error) if error.is_instance_of::<PyTypeError>(py) || error.is_instance_of::<PyValueError>(py) => {}
-                    Err(error) => return Err(error),
                 }
             }
-        }
-        Ok(numbers)
-    }).transpose()?;
+            Ok(numbers)
+        })
+        .transpose()?;
     Ok(dash_pattern::plan(style, saved, colors, scale))
 }
 
-#[pyclass(frozen, name = "_CarbonPlotMainLinePolicy", module = "carbonplot_native")]
+#[pyclass(
+    frozen,
+    name = "_CarbonPlotMainLinePolicy",
+    module = "carbonplot_native"
+)]
 pub struct RasterLinePolicy {
     core: MainLinePolicy,
 }
@@ -204,7 +284,9 @@ pub struct RasterLinePolicy {
 impl RasterLinePolicy {
     #[new]
     fn new(counts: Vec<usize>, exporting: bool, raster: bool) -> Self {
-        Self { core: MainLinePolicy::new(counts, exporting, raster) }
+        Self {
+            core: MainLinePolicy::new(counts, exporting, raster),
+        }
     }
 
     #[staticmethod]
@@ -216,13 +298,29 @@ impl RasterLinePolicy {
         self.core.dense_batch(&paths)
     }
 
-    fn clip_margin(&self, role: &str, solid: bool, colors: usize, width: f64, miter_limit: f64) -> Option<f64> {
-        self.core.clip_margin(role, solid, colors, width, miter_limit)
+    fn clip_margin(
+        &self,
+        role: &str,
+        solid: bool,
+        colors: usize,
+        width: f64,
+        miter_limit: f64,
+    ) -> Option<f64> {
+        self.core
+            .clip_margin(role, solid, colors, width, miter_limit)
     }
 
-    fn native_dash(&self, series: usize, role: &str, image: bool,
-                   cosmetic: bool, device_width: f64, has_dash: bool) -> bool {
-        self.core.native_dash(series, role, image, cosmetic, device_width, has_dash)
+    fn native_dash(
+        &self,
+        series: usize,
+        role: &str,
+        image: bool,
+        cosmetic: bool,
+        device_width: f64,
+        has_dash: bool,
+    ) -> bool {
+        self.core
+            .native_dash(series, role, image, cosmetic, device_width, has_dash)
     }
 }
 
@@ -257,7 +355,12 @@ pub struct RasterSeriesProjection {
 impl RasterSeriesProjection {
     #[new]
     fn new(x: Py<PyArray1<f64>>, y: Py<PyArray1<f64>>) -> Self {
-        Self { x, y, points: None, core: SeriesProjection::default() }
+        Self {
+            x,
+            y,
+            points: None,
+            core: SeriesProjection::default(),
+        }
     }
 
     fn project<'py>(
@@ -270,7 +373,10 @@ impl RasterSeriesProjection {
         let y = self.y.bind(py).try_readonly()?;
         let x = x.as_slice()?;
         let y = y.as_slice()?;
-        let array = self.points.get_or_insert_with(|| PyArray2::zeros(py, [x.len(), 2], false).unbind()).bind(py);
+        let array = self
+            .points
+            .get_or_insert_with(|| PyArray2::zeros(py, [x.len(), 2], false).unbind())
+            .bind(py);
         let mut points = array.try_readwrite()?;
         let (points, _) = points.as_slice_mut()?.as_chunks_mut();
         let valid = py.detach(|| self.core.project(x, y, points, domain, plot));
@@ -283,7 +389,11 @@ pub fn _carbon_plot_strip_plan(
     py: Python<'_>,
     x: PyReadonlyArray1<'_, f64>,
     breaks: PyReadonlyArray1<'_, isize>,
-    blocks: Option<(PyReadonlyArray1<'_, f64>, PyReadonlyArray1<'_, f64>, [f64; 2])>,
+    blocks: Option<(
+        PyReadonlyArray1<'_, f64>,
+        PyReadonlyArray1<'_, f64>,
+        [f64; 2],
+    )>,
     lefts: PyReadonlyArray1<'_, f64>,
     rights: PyReadonlyArray1<'_, f64>,
     margin: f64,
@@ -294,9 +404,10 @@ pub fn _carbon_plot_strip_plan(
     let breaks = breaks.as_slice()?;
     let lefts = lefts.as_slice()?;
     let rights = rights.as_slice()?;
-    let blocks = blocks.as_ref().map(|(low, high, y)| -> PyResult<_> {
-        Ok((low.as_slice()?, high.as_slice()?, *y))
-    }).transpose()?;
+    let blocks = blocks
+        .as_ref()
+        .map(|(low, high, y)| -> PyResult<_> { Ok((low.as_slice()?, high.as_slice()?, *y)) })
+        .transpose()?;
     let view = strip_plan::View { domain, plot };
     Ok(py.detach(|| strip_plan::strips(x, breaks, blocks, lefts, rights, margin, view)))
 }
@@ -317,7 +428,11 @@ pub fn _carbon_plot_viewport_parts(
     Ok(py.detach(|| strip_plan::viewport_parts(x, breaks, backwards_run, margin, view)))
 }
 
-#[pyclass(name = "_CarbonPlotContourPalette", frozen, module = "carbonplot_native")]
+#[pyclass(
+    name = "_CarbonPlotContourPalette",
+    frozen,
+    module = "carbonplot_native"
+)]
 pub struct ContourPalette(carbonplot_core::paint::contour::ContourPalette);
 
 #[pymethods]
@@ -372,7 +487,11 @@ type ContourDecorationResult = (
     Vec<(usize, f64)>,
 );
 
-type ContourHitSources<'py> = ([Bound<'py, PySequence>; 2], [f64; 2], PyRef<'py, ContourPalette>);
+type ContourHitSources<'py> = (
+    [Bound<'py, PySequence>; 2],
+    [f64; 2],
+    PyRef<'py, ContourPalette>,
+);
 type ContourKnotRecord = (usize, usize, [f64; 2], Option<(f64, f64, [u8; 3])>);
 
 fn matrix_cell<'py>(
@@ -422,12 +541,9 @@ impl ContourFrame {
         levels: usize,
         edge_count: usize,
     ) -> ContourDecorationResult {
-        let plan = self.core.decorations(
-            [&centers[0], &centers[1]],
-            counts,
-            levels,
-            edge_count,
-        );
+        let plan = self
+            .core
+            .decorations([&centers[0], &centers[1]], counts, levels, edge_count);
         (plan.grid, plan.ticks, plan.colorbar, plan.bands, plan.edges)
     }
 
@@ -438,7 +554,10 @@ impl ContourFrame {
         counts: [usize; 2],
         sources: Option<ContourHitSources<'_>>,
     ) -> PyResult<Option<(bool, Vec<ContourKnotRecord>)>> {
-        let Some((show, knots)) = self.core.knots([&centers[0], &centers[1]], counts, sources.is_some()) else {
+        let Some((show, knots)) =
+            self.core
+                .knots([&centers[0], &centers[1]], counts, sources.is_some())
+        else {
             return Ok(None);
         };
         let mut records = Vec::with_capacity(knots.len());
@@ -772,7 +891,9 @@ pub struct PainterClipCapture {
 impl PainterClipCapture {
     #[new]
     fn new() -> Self {
-        Self { core: ClipCapture::new() }
+        Self {
+            core: ClipCapture::new(),
+        }
     }
 
     fn save(&mut self) {
@@ -788,7 +909,11 @@ impl PainterClipCapture {
     }
 
     fn record_rectangle(&mut self, operation: u8, identity: bool, rectangle: [i32; 4]) {
-        self.core.record(operation, identity, Some(wide_stroke::ClipLayer::Rectangles(vec![rectangle])));
+        self.core.record(
+            operation,
+            identity,
+            Some(wide_stroke::ClipLayer::Rectangles(vec![rectangle])),
+        );
     }
 
     fn record_region(&mut self, operation: u8, identity: bool, bytes: &[u8], count: usize) {
@@ -811,7 +936,9 @@ impl PainterClipCapture {
         odd_even: bool,
     ) {
         self.core.record(
-            operation, identity, clip_capture::path_layer(elements, device_bounds, antialias, odd_even),
+            operation,
+            identity,
+            clip_capture::path_layer(elements, device_bounds, antialias, odd_even),
         );
     }
 
@@ -973,7 +1100,14 @@ impl HeatmapCellLayout {
             .map(|item| item.extract::<Option<u32>>())
             .transpose()?
             .flatten();
-        Ok(Some((geometry.source, geometry.rect, geometry.center, value, raw, color)))
+        Ok(Some((
+            geometry.source,
+            geometry.rect,
+            geometry.center,
+            value,
+            raw,
+            color,
+        )))
     }
 }
 
@@ -986,7 +1120,14 @@ pub fn _carbon_plot_heatmap_colorbar(
     stop_count: usize,
     label_width: f64,
 ) -> Option<([f64; 4], Vec<f64>, [([f64; 4], f64); 3])> {
-    let plan = carbonplot_core::paint::heatmap::colorbar(plot, values, logs, logarithmic, stop_count, label_width)?;
+    let plan = carbonplot_core::paint::heatmap::colorbar(
+        plot,
+        values,
+        logs,
+        logarithmic,
+        stop_count,
+        label_width,
+    )?;
     Some((plan.rect, plan.stops, plan.labels))
 }
 
@@ -1003,13 +1144,21 @@ pub fn _carbon_plot_matrix_frame(
     contour: bool,
 ) -> ([f64; 4], [f64; 4], ([f64; 4], [f64; 2], [f64; 4]), [f64; 3]) {
     use carbonplot_core::paint::matrix::{frame, MatrixStyle};
-    let style = if contour { MatrixStyle::Contour } else { MatrixStyle::Heatmap };
+    let style = if contour {
+        MatrixStyle::Contour
+    } else {
+        MatrixStyle::Heatmap
+    };
     let plan = frame(size, widest_row, titled, style);
     (
         plan.grid,
         plan.title,
         (plan.x_title, plan.y_origin, plan.y_title),
-        [plan.row_text_width, plan.row_elide_width, plan.colorbar_text_width],
+        [
+            plan.row_text_width,
+            plan.row_elide_width,
+            plan.colorbar_text_width,
+        ],
     )
 }
 
@@ -1061,10 +1210,12 @@ pub fn _carbon_plot_raster_hairline(
     }
     Ok(py.detach(|| {
         let points = points
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|point| [point[0] + offset, point[1]]);
         // A matching first and last vertex is treated as a closed subpath.
-        let closed = points.clone().next() == points.clone().last();
+        let closed = points.clone().next() == points.clone().next_back();
         image.draw(points, square_caps && !closed, color);
         true
     }))
@@ -1125,10 +1276,14 @@ pub fn _carbon_plot_raster_heatmap(
     plan: Option<PyRef<'_, HeatmapRasterPlan>>,
 ) -> PyResult<bool> {
     let pixels = pixels.as_slice_mut()?;
-    let (rows, columns) = plan.as_ref().map_or((rows.as_slice(), columns.as_slice()), |plan| {
-        (plan.core.rows.as_slice(), plan.core.columns.as_slice())
-    });
+    let (rows, columns) = plan
+        .as_ref()
+        .map_or((rows.as_slice(), columns.as_slice()), |plan| {
+            (plan.core.rows.as_slice(), plan.core.columns.as_slice())
+        });
     Ok(py.detach(|| {
-        carbonplot_core::paint::heatmap::rasterize(pixels, extent, rows, columns, &colors, missing, border)
+        carbonplot_core::paint::heatmap::rasterize(
+            pixels, extent, rows, columns, &colors, missing, border,
+        )
     }))
 }

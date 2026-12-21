@@ -17,13 +17,11 @@ mod window;
 
 fn read_column(file: &Path) -> Result<Vec<f64>, Box<dyn Error>> {
     let bytes = fs::read(file)?;
-    let columns = bytes.chunks_exact(8);
-    if !columns.remainder().is_empty() {
+    let (columns, tail) = bytes.as_chunks::<8>();
+    if !tail.is_empty() {
         return Err("Expected little-endian f64 samples".into());
     }
-    Ok(columns
-        .map(|chunk| f64::from_le_bytes(chunk.try_into().unwrap()))
-        .collect())
+    Ok(columns.iter().copied().map(f64::from_le_bytes).collect())
 }
 
 #[derive(Deserialize)]

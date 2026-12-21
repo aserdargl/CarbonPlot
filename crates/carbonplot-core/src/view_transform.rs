@@ -38,10 +38,7 @@ impl ViewTransform {
     }
 
     pub(crate) fn active(&self) -> bool {
-        VIEW_TRANSFORM_MODES.contains(&self.mode)
-            || self.subtract_mean
-            || self.log_x
-            || self.log_y
+        VIEW_TRANSFORM_MODES.contains(&self.mode) || self.subtract_mean || self.log_x || self.log_y
     }
 
     pub(crate) fn titles(&self, x: Value, y: Value, turkish: bool) -> (Value, Value) {

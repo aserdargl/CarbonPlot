@@ -1,3 +1,3 @@
 [workspace]
-members = ["crates/carbonplot-core", "crates/carbonplot-py", "crates/carbonplot-qt-codec"]
+members = ["crates/carbonplot-core", "crates/carbonplot-py", "crates/carbonplot-qt-codec", "tools/headless_2d"]
 resolver = "2"

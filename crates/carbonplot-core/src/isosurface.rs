@@ -5,11 +5,9 @@ use std::collections::HashMap;
 #[path = "isosurface_cases.rs"]
 mod cases;
 
-pub fn contour(
-    axes: [&[f64]; 3],
-    values: &[f64],
-    level: f64,
-) -> Result<(Vec<[f64; 3]>, Vec<[usize; 3]>), String> {
+pub type ContourMesh = (Vec<[f64; 3]>, Vec<[usize; 3]>);
+
+pub fn contour(axes: [&[f64]; 3], values: &[f64], level: f64) -> Result<ContourMesh, String> {
     let [nx, ny, nz] = axes.map(|a| a.len());
     if axes
         .iter()

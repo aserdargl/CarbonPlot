@@ -15,21 +15,30 @@ impl XyzSamples {
         let mut points = Vec::with_capacity(len);
         points.extend(rows.enumerate().filter_map(|(index, row)| {
             let point = row?;
-            point.iter().all(|value| value.is_finite()).then_some((index, point))
+            point
+                .iter()
+                .all(|value| value.is_finite())
+                .then_some((index, point))
         }));
-        Self { len, points: points.into() }
+        Self {
+            len,
+            points: points.into(),
+        }
     }
 
     pub(crate) fn from_entry(entry: &Value) -> Result<Self, &'static str> {
         let [x, y, z] = ["x", "y", "z"].map(|axis| {
-            entry[axis].as_array().map(Vec::as_slice).unwrap_or_default()
+            entry[axis]
+                .as_array()
+                .map(Vec::as_slice)
+                .unwrap_or_default()
         });
         if x.len() != y.len() || x.len() != z.len() {
             return Err("XYZ rendering requires aligned X/Y/Z arrays");
         }
-        Ok(Self::from_rows(x.iter().zip(y).zip(z).map(|((x, y), z)| {
-            Some([x.as_f64()?, y.as_f64()?, z.as_f64()?])
-        })))
+        Ok(Self::from_rows(x.iter().zip(y).zip(z).map(
+            |((x, y), z)| Some([x.as_f64()?, y.as_f64()?, z.as_f64()?]),
+        )))
     }
 }
 #[derive(Clone, Debug)]
@@ -67,13 +76,19 @@ impl OwnedPoints {
 
     pub fn from_xyz_entry(entry: &Value) -> Self {
         let [x, y, z] = ["x", "y", "z"].map(|axis| entry[axis].as_array().into_iter().flatten());
-        let points = x.zip(y).zip(z)
+        let points = x
+            .zip(y)
+            .zip(z)
             .enumerate()
             .filter_map(|(source, ((x, y), z))| {
                 Some((source, [x.as_f64()?, y.as_f64()?, z.as_f64()?]))
             })
             .collect::<Vec<_>>();
-        Self { points: Vec::new(), identities: Vec::new(), xyz: Some(points.into()) }
+        Self {
+            points: Vec::new(),
+            identities: Vec::new(),
+            xyz: Some(points.into()),
+        }
     }
 
     pub fn from_xyz_samples(samples: &XyzSamples) -> Self {
@@ -104,7 +119,13 @@ impl OwnedPoints {
         if let Some(xyz) = &self.xyz {
             return Some(xyz.get(range)?.iter().map(|(_, [_, y, _])| *y).collect());
         }
-        Some(self.points.get(range)?.iter().map(|(_, [_, y])| *y).collect())
+        Some(
+            self.points
+                .get(range)?
+                .iter()
+                .map(|(_, [_, y])| *y)
+                .collect(),
+        )
     }
     pub fn curve_coordinates(
         &self,
@@ -112,13 +133,20 @@ impl OwnedPoints {
         numeric_x: bool,
     ) -> Option<Vec<[f64; 2]>> {
         if let Some(xyz) = &self.xyz {
-            return Some(xyz.get(range)?.iter()
-                .map(|(_, [x, y, _])| [if numeric_x { *x } else { 0. }, *y])
-                .collect());
+            return Some(
+                xyz.get(range)?
+                    .iter()
+                    .map(|(_, [x, y, _])| [if numeric_x { *x } else { 0. }, *y])
+                    .collect(),
+            );
         }
-        Some(self.points.get(range)?.iter()
-            .map(|(index, [x, y])| [if numeric_x { *x } else { *index as f64 }, *y])
-            .collect())
+        Some(
+            self.points
+                .get(range)?
+                .iter()
+                .map(|(index, [x, y])| [if numeric_x { *x } else { *index as f64 }, *y])
+                .collect(),
+        )
     }
     pub fn get(&self, index: usize) -> Option<Value> {
         if let Some(xyz) = &self.xyz {

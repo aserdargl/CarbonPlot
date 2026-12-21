@@ -80,7 +80,10 @@ impl CarbonPlotWorkbook {
         }
         let action = transport::from_compatible_document(action)?;
         self.host_snapshot = None;
-        let impact = self.core.apply_value_with_impact(action).map_err(value_error)?;
+        let impact = self
+            .core
+            .apply_value_with_impact(action)
+            .map_err(value_error)?;
         Ok((self.make_host_snapshot(py)?, impact))
     }
 }
@@ -146,7 +149,12 @@ impl CarbonPlotWorkbook {
         py: Python<'_>,
         existing: Vec<(String, String)>,
         loaded: Option<&Bound<'_, PyDict>>,
-    ) -> PyResult<(Vec<(String, String, bool)>, Option<usize>, bool, Vec<String>)> {
+    ) -> PyResult<(
+        Vec<(String, String, bool)>,
+        Option<usize>,
+        bool,
+        Vec<String>,
+    )> {
         let plan = self.core.tab_plan(&existing);
         let mut tabs = Vec::with_capacity(plan.tabs.len());
         if let Some(loaded) = loaded {
@@ -192,7 +200,8 @@ impl CarbonPlotWorkbook {
         request: &Bound<'_, PyAny>,
         language: &str,
     ) -> PyResult<Py<PyAny>> {
-        let groups = self.core
+        let groups = self
+            .core
             .range_highlight_groups(transport::from_compatible_document(request)?, language)
             .map_err(value_error)?;
         transport::to_python(request.py(), &groups)
@@ -225,8 +234,10 @@ impl CarbonPlotWorkbook {
     #[staticmethod]
     fn _series_submission(request: &Bound<'_, PyAny>, language: &str) -> PyResult<Py<PyAny>> {
         let plan = carbonplot_core::workbook::series_submission(
-            transport::from_compatible_document(request)?, language,
-        ).map_err(value_error)?;
+            transport::from_compatible_document(request)?,
+            language,
+        )
+        .map_err(value_error)?;
         transport::to_python(request.py(), &plan)
     }
     #[staticmethod]
@@ -236,7 +247,10 @@ impl CarbonPlotWorkbook {
         y2: std::collections::BTreeSet<String>,
         previous: Option<&str>,
         new: &str,
-    ) -> (std::collections::BTreeSet<String>, std::collections::BTreeSet<String>) {
+    ) -> (
+        std::collections::BTreeSet<String>,
+        std::collections::BTreeSet<String>,
+    ) {
         carbonplot_core::workbook::series_membership_after_commit(disabled, y2, previous, new)
     }
     #[staticmethod]
@@ -244,10 +258,16 @@ impl CarbonPlotWorkbook {
         disabled: std::collections::BTreeSet<String>,
         y2: std::collections::BTreeSet<String>,
         action: &Bound<'_, PyAny>,
-    ) -> PyResult<(std::collections::BTreeSet<String>, std::collections::BTreeSet<String>)> {
+    ) -> PyResult<(
+        std::collections::BTreeSet<String>,
+        std::collections::BTreeSet<String>,
+    )> {
         carbonplot_core::workbook::edit_series_membership(
-            disabled, y2, transport::from_compatible_document(action)?,
-        ).map_err(value_error)
+            disabled,
+            y2,
+            transport::from_compatible_document(action)?,
+        )
+        .map_err(value_error)
     }
     #[staticmethod]
     fn _analysis_status(
@@ -255,8 +275,10 @@ impl CarbonPlotWorkbook {
         language: &str,
     ) -> PyResult<(String, String, bool)> {
         carbonplot_core::workbook::analysis_status(
-            transport::from_compatible_document(request)?, language,
-        ).map_err(value_error)
+            transport::from_compatible_document(request)?,
+            language,
+        )
+        .map_err(value_error)
     }
     #[staticmethod]
     pub fn range_address(bounds: [usize; 4]) -> String {
@@ -286,10 +308,20 @@ impl CarbonPlotWorkbook {
         previous: &Bound<'_, PyAny>,
     ) -> PyResult<(Py<PyAny>, bool, Option<String>, Option<bool>)> {
         let (state, impact) = self.apply_host_state(action, previous)?;
-        Ok((state, impact.invalidate_plots, impact.linked_sheet, impact.spreadsheet_changed))
+        Ok((
+            state,
+            impact.invalidate_plots,
+            impact.linked_sheet,
+            impact.spreadsheet_changed,
+        ))
     }
-    fn _apply_spreadsheet_batch(&mut self, actions: &Bound<'_, PyAny>) -> PyResult<(Py<PyAny>, Vec<String>)> {
-        let changed = self.core.apply_spreadsheet_batch(transport::from_compatible_document(actions)?)
+    fn _apply_spreadsheet_batch(
+        &mut self,
+        actions: &Bound<'_, PyAny>,
+    ) -> PyResult<(Py<PyAny>, Vec<String>)> {
+        let changed = self
+            .core
+            .apply_spreadsheet_batch(transport::from_compatible_document(actions)?)
             .map_err(value_error)?;
         Ok((self.make_host_snapshot(actions.py())?, changed))
     }

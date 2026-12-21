@@ -168,7 +168,9 @@ impl LayoutCore {
             let signature = recipe.to_string();
             let needs_render = rendered
                 .get(&panel.id)
-                .is_none_or(|(generation, previous)| *generation != epoch || previous != &signature);
+                .is_none_or(|(generation, previous)| {
+                    *generation != epoch || previous != &signature
+                });
             if needs_render || analyzed.get(&panel.id) != Some(&epoch) {
                 pending.push((panel.id.clone(), needs_render.then_some(signature)));
             }
@@ -189,7 +191,9 @@ impl LayoutCore {
             PanelAction::SelectPanel { id } => self.select_active_panel(&id)?,
             PanelAction::RemovePanel { id } => self.remove_panel_and_axes(&id)?,
             PanelAction::SwapPanels { source, target } => {
-                self.document.swap_panels(&source, &target).map_err(message)?;
+                self.document
+                    .swap_panels(&source, &target)
+                    .map_err(message)?;
             }
             PanelAction::AssignSeries { request } => {
                 return Ok(self.assign_panel_series(&request)?.state);
@@ -328,7 +332,11 @@ impl LayoutCore {
         let invalidated = Vec::from(candidate.assign_series(request)?);
         let state = serde_json::to_value(&candidate).map_err(message)?;
         self.document = candidate;
-        Ok(WorkbookSeriesChange { state, invalidated, changed: true })
+        Ok(WorkbookSeriesChange {
+            state,
+            invalidated,
+            changed: true,
+        })
     }
 
     pub fn arrange_series_json(&mut self, request_json: &str) -> Result<String> {
@@ -352,12 +360,20 @@ impl LayoutCore {
         let state = serde_json::to_value(&candidate).map_err(message)?;
         let previous = expected["panels"].as_array().expect("serialized panels");
         let panels = state["panels"].as_array().expect("serialized panels");
-        let invalidated = candidate.panels.iter().zip(panels)
+        let invalidated = candidate
+            .panels
+            .iter()
+            .zip(panels)
             .filter(|(_, panel)| !previous.contains(panel))
-            .map(|(panel, _)| panel.id.clone()).collect();
+            .map(|(panel, _)| panel.id.clone())
+            .collect();
         let changed = state != expected;
         self.document = candidate;
-        Ok(WorkbookSeriesChange { state, invalidated, changed })
+        Ok(WorkbookSeriesChange {
+            state,
+            invalidated,
+            changed,
+        })
     }
 
     pub fn restore_json(&mut self, document_json: &str) -> Result<String> {

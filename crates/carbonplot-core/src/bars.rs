@@ -42,7 +42,7 @@ impl StackedBars {
         let slot_px = (projection.screen_x(1.) - projection.screen_x(0.)).abs();
         Self {
             projection,
-            width: (slot_px * 0.58).min(64.).max(8.),
+            width: (slot_px * 0.58).clamp(8., 64.),
             positive: vec![0.; categories],
             negative: vec![0.; categories],
         }

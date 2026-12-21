@@ -7,7 +7,11 @@ use pyo3::{
 };
 
 type SeriesStyles = (
-    Vec<String>, Vec<Option<[f64; 2]>>, Vec<Vec<[u16; 4]>>, Vec<f64>, Vec<f64>,
+    Vec<String>,
+    Vec<Option<[f64; 2]>>,
+    Vec<Vec<[u16; 4]>>,
+    Vec<f64>,
+    Vec<f64>,
 );
 
 #[pyfunction(signature = (colors, accents, styles, ratio))]
@@ -23,7 +27,8 @@ pub fn _carbon_plot_3d_series_styles(
     }
     let empty = PyDict::new(py).into_any();
     let style_count = styles.map(PyAnyMethods::len).transpose()?.unwrap_or(0);
-    let (mut shapes, mut dashes, mut pattern_colors, mut widths, mut sizes) = SeriesStyles::default();
+    let (mut shapes, mut dashes, mut pattern_colors, mut widths, mut sizes) =
+        SeriesStyles::default();
     for (i, (color, shades)) in colors.into_iter().zip(accents).enumerate() {
         let style = match styles {
             Some(styles) if i < style_count => styles.get_item(i)?,
@@ -33,7 +38,8 @@ pub fn _carbon_plot_3d_series_styles(
         let shape: String = marker.call_method1("get", ("shape", "circle"))?.extract()?;
         let width = style.call_method1("get", ("width", 1.3))?.extract()?;
         let size = marker.call_method1("get", ("size", 7))?.extract()?;
-        let (shape, [width, size], shades) = scene3d::series_style(&shape, [width, size], color[3], &shades, ratio);
+        let (shape, [width, size], shades) =
+            scene3d::series_style(&shape, [width, size], color[3], &shades, ratio);
         let code = style.call_method1("get", ("style", 1))?;
         let saved = style.call_method1("get", ("dash",))?;
         let saved = (!saved.is_none()).then_some(&saved);
@@ -41,7 +47,12 @@ pub fn _carbon_plot_3d_series_styles(
         shapes.push(shape.to_owned());
         dashes.push(dash.map(|(pattern, _)| pattern));
         // PyO3 converts u8 arrays to bytes, while the material expects JSON color arrays.
-        pattern_colors.push(shades.into_iter().map(|shade| shade.map(u16::from)).collect());
+        pattern_colors.push(
+            shades
+                .into_iter()
+                .map(|shade| shade.map(u16::from))
+                .collect(),
+        );
         if styles.is_some() {
             widths.push(width);
             sizes.push(size);
@@ -61,7 +72,9 @@ fn xyz_points<'py>(py: Python<'py>, series: &Bound<'py, PyAny>) -> PyResult<Boun
     let mut points = Vec::new();
     for (index, row) in source.try_iter()?.enumerate() {
         let row = row?;
-        let slot = row.call_method1("get", ("source_index", index))?.extract()?;
+        let slot = row
+            .call_method1("get", ("source_index", index))?
+            .extract()?;
         let coords = [
             row.call_method1("get", ("x",))?,
             row.call_method1("get", ("y",))?,
@@ -176,7 +189,8 @@ pub fn _carbon_plot_3d_category_ticks(
 
 #[pyfunction]
 pub fn _carbon_plot_3d_visible_axis_ticks(
-    ticks: Vec<([f64; 2], bool)>, ratio: f64,
+    ticks: Vec<([f64; 2], bool)>,
+    ratio: f64,
 ) -> Vec<(usize, [f64; 2])> {
     scene3d::visible_axis_ticks(&ticks, ratio)
 }
@@ -235,11 +249,15 @@ impl CarbonPlotScene3D {
     }
     #[staticmethod]
     fn contour_grid(
-        py: Python<'_>, x: Vec<f64>, y: Vec<f64>, z: Vec<f64>,
-        values: numpy::PyReadonlyArray1<'_, f64>, level: f64,
+        py: Python<'_>,
+        x: Vec<f64>,
+        y: Vec<f64>,
+        z: Vec<f64>,
+        values: numpy::PyReadonlyArray1<'_, f64>,
+        level: f64,
     ) -> PyResult<(Vec<[f64; 3]>, Vec<[usize; 3]>)> {
         let values = values.as_slice()?;
-        py.detach(|| carbonplot_core::isosurface::contour([&x,&y,&z],values,level))
+        py.detach(|| carbonplot_core::isosurface::contour([&x, &y, &z], values, level))
             .map_err(value_error)
     }
     fn camera_json(&self) -> String {
@@ -295,15 +313,32 @@ impl CarbonPlotScene3D {
         Ok(PyBytes::new(py, bytes))
     }
     fn pick_json(&self, py: Python<'_>, x: f64, y: f64, radius: f64) -> PyResult<String> {
-        py.detach(|| self.core.pick_json(x, y, radius)).map_err(value_error)
+        py.detach(|| self.core.pick_json(x, y, radius))
+            .map_err(value_error)
     }
-    fn mesh_indices<'py>(&self, py: Python<'py>) -> (Bound<'py, PyBytes>,Bound<'py, PyBytes>,Bound<'py, PyBytes>) {
+    fn mesh_indices<'py>(
+        &self,
+        py: Python<'py>,
+    ) -> (
+        Bound<'py, PyBytes>,
+        Bound<'py, PyBytes>,
+        Bound<'py, PyBytes>,
+    ) {
         let (triangles, lines, series) = py.detach(|| self.core.mesh_indices());
-        (PyBytes::new(py,&triangles),PyBytes::new(py,&lines),PyBytes::new(py,&series))
+        (
+            PyBytes::new(py, &triangles),
+            PyBytes::new(py, &lines),
+            PyBytes::new(py, &series),
+        )
     }
-    fn projected_vertices<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyBytes>,Bound<'py, PyBytes>)> {
-        let (points,colors) = py.detach(|| self.core.projected_vertices()).map_err(value_error)?;
-        Ok((PyBytes::new(py,&points),PyBytes::new(py,&colors)))
+    fn projected_vertices<'py>(
+        &self,
+        py: Python<'py>,
+    ) -> PyResult<(Bound<'py, PyBytes>, Bound<'py, PyBytes>)> {
+        let (points, colors) = py
+            .detach(|| self.core.projected_vertices())
+            .map_err(value_error)?;
+        Ok((PyBytes::new(py, &points), PyBytes::new(py, &colors)))
     }
     fn statistics_json(&self) -> String {
         self.core.statistics_json()

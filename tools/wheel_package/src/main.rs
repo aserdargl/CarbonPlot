@@ -163,7 +163,7 @@ fn package(root: &Path, output: &Path, python: &OsString) -> Result<PathBuf> {
     let wheel_name = format!("carbonplot_native-{version}-{WHEEL_TAG}.whl");
     let wheel = wheel_bytes(&version, &binary)?;
     let profile = fs::read(root.join("crates/carbonplot-core/src/presentation.rs"))?;
-    let catalog = fs::read_to_string(root.join("crates/carbonplot-py/src/unit_catalog.rs"))?;
+    let catalog = fs::read_to_string(root.join("crates/carbonplot-core/src/unit_catalog.rs"))?;
     let catalog_digest = catalog
         .lines()
         .find_map(|line| line.strip_prefix("// Source SHA-256 (LF): "))

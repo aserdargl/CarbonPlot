@@ -9,6 +9,9 @@ publish = false
 [lib]
 path = "src/lib.rs"
 
+[features]
+unit-catalog = []
+
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 rayon = "1.10"

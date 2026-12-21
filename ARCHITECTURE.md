@@ -1,0 +1,21 @@
+# CarbonPlot architecture
+
+## Data flow
+
+The core owns geometry, bounds, statistics and retained state. A host can pass a JSON request to `main_plot::prepare` for complete hit records or keep a `layout::LayoutCore` across interactions. `workbook` manages sheets and bindings. `scene3d` owns topology, projection and rasterization.
+
+For line, scatter and line-with-markers charts, `main_plot::PlotRequest::prepare` validates finite paired slices and returns borrowed series and bounds. The caller retains the arrays for the lifetime of the result. Pass that result to `carbonplot_headless_2d::Chart::from_plot`. Materializing `snapshot()` allocates JSON arrays. Use the legacy API for gaps and richer per-series styles.
+
+`science::linear_fit` shares the science plan’s regression kernel. It allocates numerical scratch space. Python exposes `CarbonPlotLayout().linear_fit(x, y)` for contiguous one-dimensional NumPy float64 arrays, returning slope, intercept, R² and RMSE in that order. The method holds the Python lock while borrowing both arrays.
+
+## Units and adapters
+
+Enable `carbonplot-core` feature `unit-catalog` and pass `&carbonplot_core::units::CatalogUnits` to `science::compute_science_plan` for temperature aliases and Kelvin conversion. Empty labels follow the worksheet convention of Kelvin. Hosts can supply their own `UnitResolver`. The Python adapter enables the feature and keeps worksheet diagnostics. The [maintenance guide](docs/MAINTENANCE.tr.md) describes catalog synchronization.
+
+The Qt codec handles binary formats. The standalone [renderer](tools/headless_2d/README.md) shares core geometry and requires a caller-supplied font. Native window bindings stay outside the core.
+
+## Migration notes
+
+Match `Error::Input` for typed input codes, series, axis and zero-based index. A length mismatch reports the first unpaired index. New enum variants affect exhaustive matches. The implicit conversion from String was removed. Select a domain explicitly, for example `.map_err(Error::Analysis)`. Legacy domain errors still carry messages.
+
+`Executor::new` and automatic pools keep the eight-worker cap. A host that owns a larger CPU budget can opt in with `Executor::with_worker_limit(12, 16)`. Rayon’s maximum still applies.

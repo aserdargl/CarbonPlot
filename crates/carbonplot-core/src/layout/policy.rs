@@ -200,7 +200,7 @@ impl LayoutCore {
             && width > 0.
             && height > 0.
             && dpr > 0.
-            && !((width * dpr).ceil() * (height * dpr).ceil() > 16_000_000.)
+            && (width * dpr).ceil() * (height * dpr).ceil() <= 16_000_000.
             && self
                 .main_result
                 .as_ref()
@@ -397,7 +397,11 @@ impl LayoutCore {
             let retained = result["result"]["main_scene"]["retained_xyz"] == true;
             *result = match &self.main_xyz {
                 Some(sources) => crate::main_plot::prepare_xyz_samples(request, sources, retained)?,
-                None if retained => crate::main_plot::prepare_render(request).map_err(message)?.0,
+                None if retained => {
+                    crate::main_plot::prepare_render(request)
+                        .map_err(message)?
+                        .0
+                }
                 None => crate::main_plot::prepare(request).map_err(message)?,
             };
             return Ok(result.to_string());
@@ -428,7 +432,11 @@ impl LayoutCore {
         Ok(self.axis_plan(&request, units)?.to_string())
     }
 
-    pub fn axis_plan(&self, request: &Value, units: &dyn crate::units::UnitResolver) -> Result<Value> {
+    pub fn axis_plan(
+        &self,
+        request: &Value,
+        units: &dyn crate::units::UnitResolver,
+    ) -> Result<Value> {
         crate::axes::compute_axis_plan(request, units).map_err(message)
     }
 
@@ -510,10 +518,17 @@ impl LayoutCore {
         }
     }
 
-    pub fn legend_order_indices(&self, keys: Vec<String>, order: Vec<String>) -> Result<Vec<usize>> {
+    pub fn legend_order_indices(
+        &self,
+        keys: Vec<String>,
+        order: Vec<String>,
+    ) -> Result<Vec<usize>> {
         let ordered = self.legend_order(keys.clone(), order, None, true)?;
-        let indices: std::collections::HashMap<_, _> =
-            keys.iter().enumerate().map(|(index, key)| (key, index)).collect();
+        let indices: std::collections::HashMap<_, _> = keys
+            .iter()
+            .enumerate()
+            .map(|(index, key)| (key, index))
+            .collect();
         Ok(ordered.iter().map(|key| indices[key]).collect())
     }
 
@@ -527,7 +542,11 @@ impl LayoutCore {
         Ok(self.science_plan(&request, units)?.to_string())
     }
 
-    pub fn science_plan(&self, request: &Value, units: &dyn crate::units::UnitResolver) -> Result<Value> {
+    pub fn science_plan(
+        &self,
+        request: &Value,
+        units: &dyn crate::units::UnitResolver,
+    ) -> Result<Value> {
         crate::science::compute_science_plan(request, units).map_err(message)
     }
 

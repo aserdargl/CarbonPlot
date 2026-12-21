@@ -1,6 +1,9 @@
 //! Experimental Qt-free rasterization of a full-resolution CarbonPlot XY line.
 
 mod chart;
+mod prepared;
+pub mod viewport;
+pub use prepared::{AxisScale, PreparedChart};
 mod chart_line;
 mod glyph_coverage;
 mod hairline;
@@ -38,7 +41,7 @@ fn premultiply([r, g, b, a]: [u8; 4]) -> [u8; 4] {
 
 fn premultiply_with_opacity([r, g, b, a]: [u8; 4], opacity: u16) -> [u8; 4] {
     let alpha = u32::from(a) * 257;
-    let scale = |v: u32| (((v * u32::from(opacity) >> 8) + 128) / 257) as u8;
+    let scale = |v: u32| ((((v * u32::from(opacity)) >> 8) + 128) / 257) as u8;
     let channel = |v: u8| scale((u32::from(v) * 257 * alpha + 32767) / 65535);
     [channel(r), channel(g), channel(b), scale(alpha)]
 }
@@ -203,7 +206,7 @@ fn composite_mask(
         .zip(dest.chunks_exact_mut(stride))
     {
         let pixels = &mut row[columns.start * 4..columns.end * 4];
-        for (&coverage, pixel) in coverage.iter().zip(pixels.chunks_exact_mut(4)) {
+        for (&coverage, pixel) in coverage.iter().zip(pixels.as_chunks_mut::<4>().0) {
             let coverage = if view.antialias != 0 {
                 coverage
             } else {
@@ -272,9 +275,9 @@ pub fn encode_png(
         ));
     }
     let mut pixels = Vec::new();
-    if premultiplied && rgba.chunks_exact(4).any(|pixel| pixel[3] != 255) {
+    if premultiplied && rgba.as_chunks::<4>().0.iter().any(|pixel| pixel[3] != 255) {
         pixels.extend_from_slice(rgba);
-        for pixel in pixels.chunks_exact_mut(4) {
+        for pixel in pixels.as_chunks_mut::<4>().0 {
             let alpha = u16::from(pixel[3]);
             if (1..255).contains(&alpha) {
                 for channel in &mut pixel[..3] {

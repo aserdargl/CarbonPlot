@@ -82,13 +82,24 @@ fn nearby_large_xyz_values_have_distinct_cpu_and_gpu_labels() {
                 assert_eq!(tick["value"], start + i as f64);
                 let text = tick["text"].as_str().unwrap();
                 assert_eq!(text, gpu["ticks"][axis][i]["label"]);
-                assert_eq!(start + text.parse::<f64>().unwrap() * multiplier, start + i as f64);
+                assert_eq!(
+                    start + text.parse::<f64>().unwrap() * multiplier,
+                    start + i as f64
+                );
             }
         }
         assert_eq!(gpu["labels"], json!(["X", "Y", "Z"]));
         assert_eq!(gpu["colorbar_labels"], cpu["colorbar_labels"]);
-        for (i, label) in cpu["colorbar_labels"].as_array().unwrap().iter().enumerate() {
-            assert_eq!(label.as_str().unwrap().parse::<f64>().unwrap(), origin + i as f64);
+        for (i, label) in cpu["colorbar_labels"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .enumerate()
+        {
+            assert_eq!(
+                label.as_str().unwrap().parse::<f64>().unwrap(),
+                origin + i as f64
+            );
         }
     }
 }
@@ -103,7 +114,9 @@ fn ordinary_and_categorical_xyz_labels_keep_the_existing_format() {
     let (meta, _) = gpu3d::payload(&s, &style.to_string()).unwrap();
     let gpu: Value = serde_json::from_str(&meta).unwrap();
     let axes = cpu["axes"].as_array().unwrap();
-    assert!(axes.iter().all(|axis| axis.get("refined_tick_power").is_none()));
+    assert!(axes
+        .iter()
+        .all(|axis| axis.get("refined_tick_power").is_none()));
     assert!(cpu.get("colorbar_labels").is_none());
     assert!(gpu.get("colorbar_labels").is_none());
     assert!(gpu.get("axis_titles").is_none());
@@ -347,7 +360,9 @@ fn marker_classification_keeps_analytic_coverage_and_subpixel_samples() {
         assert_eq!(
             tiny.raster_frame()
                 .unwrap()
-                .chunks_exact(4)
+                .as_chunks::<4>()
+                .0
+                .iter()
                 .any(|p| p[3] != 0),
             shape != "none"
         );
@@ -527,7 +542,7 @@ fn native_log_surface_and_depth_tested_patterns_shapes() {
     );
     let pixels = s.raster_frame().unwrap();
     for color in [[255, 0, 0, 255], [0, 0, 255, 255], [0, 0, 0, 0]] {
-        assert!(pixels.chunks_exact(4).any(|p| p == color));
+        assert!(pixels.as_chunks::<4>().0.contains(&color));
     }
     let mut point = scene(json!({"series":[{"points":[[0,0,0]]}],"mode":"points"}));
     let mut areas = Vec::new();
@@ -544,7 +559,9 @@ fn native_log_surface_and_depth_tested_patterns_shapes() {
             point
                 .raster_frame()
                 .unwrap()
-                .chunks_exact(4)
+                .as_chunks::<4>()
+                .0
+                .iter()
                 .filter(|p| p[3] > 0)
                 .count(),
         );
@@ -563,7 +580,9 @@ fn native_log_surface_and_depth_tested_patterns_shapes() {
     let area = point
         .raster_frame()
         .unwrap()
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .filter(|p| p[3] > 0)
         .count() as f64;
     assert!((area - 4. * areas[1] as f64).abs() <= 0.12 * (4. * areas[1] as f64));
@@ -604,15 +623,19 @@ fn native_log_surface_and_depth_tested_patterns_shapes() {
 fn u32s(meta: &Value, data: &[u8], field: &str, n: usize) -> Vec<u32> {
     let offset = meta["offsets"][field].as_u64().unwrap() as usize;
     data[offset..offset + n * 4]
-        .chunks_exact(4)
-        .map(|b| u32::from_le_bytes(b.try_into().unwrap()))
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|b| u32::from_le_bytes(*b))
         .collect()
 }
 fn f64s(meta: &Value, data: &[u8], field: &str, n: usize) -> Vec<f64> {
     let offset = meta["offsets"][field].as_u64().unwrap() as usize;
     data[offset..offset + n * 8]
-        .chunks_exact(8)
-        .map(|b| f64::from_le_bytes(b.try_into().unwrap()))
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .map(|b| f64::from_le_bytes(*b))
         .collect()
 }
 
@@ -651,7 +674,7 @@ fn gpu_raw_f64_identities_gaps_exact_topology_and_shared_colors() {
         .collect();
     let ids = u32s(&m, &b, "triangles", 6);
     for face in p["triangles"].as_array().unwrap() {
-        assert!(ids.chunks_exact(3).any(|ids| ids
+        assert!(ids.as_chunks::<3>().0.iter().any(|ids| ids
             .iter()
             .enumerate()
             .all(|(i, &id)| (0..3).all(|a| face["colors"][i][a] == rgb[id as usize * 3 + a]))));
@@ -711,10 +734,12 @@ fn gpu_modes_lengths_invalid_material_camera_and_no_decimation() {
     let m: Value = serde_json::from_str(&m).unwrap();
     assert_eq!(m["vertices"], 100_001);
     for (i, ids) in u32s(&m, &b, "identities", 200_002)
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .enumerate()
     {
-        assert_eq!(ids, [0, i as u32]);
+        assert_eq!(*ids, [0, i as u32]);
     }
     let matrix: Vec<Vec<_>> = (0..80).map(|j| (0..75).map(|i| i + j).collect()).collect();
     let input = json!({"matrix":matrix}).to_string();
@@ -732,8 +757,8 @@ fn gpu_modes_lengths_invalid_material_camera_and_no_decimation() {
 
 #[test]
 fn indexed_closed_mesh_preserves_vertical_faces_and_checks_indices() {
-    let points = json!([[0.,0.,0.],[0.,0.,1.],[0.,1.,0.],[1.,0.,0.]]);
-    let faces = json!([[0,2,1],[0,1,3],[0,3,2],[1,2,3]]);
+    let points = json!([[0., 0., 0.], [0., 0., 1.], [0., 1., 0.], [1., 0., 0.]]);
+    let faces = json!([[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3]]);
     let mut s = scene(json!({"mode":"surface","series":[
         {"points":points,"triangles":faces},
         {"points":[[0.,0.,1.],[0.,1.,1.]],"triangles":[],"segments":[[0,1]]}
@@ -742,12 +767,20 @@ fn indexed_closed_mesh_preserves_vertical_faces_and_checks_indices() {
     assert_eq!(stats(&s)["segments"], 7);
     let style = json!({"mode":"surface","solid_surfaces":true,"smooth":false,
                        "line_series":[1],"colors":[[30,120,180,240],[230,23,12,255]]});
-    let (p, pixels) = draw(&mut s,&json!({}),&style,480,400);
-    assert_eq!(p["triangle_count"],4);
-    assert!(pixels.chunks_exact(4).any(|p| p[2]>100 && p[1]>70 && p[0]<45));
-    assert!(pixels.chunks_exact(4).any(|p| p[0]>150 && p[1]<50));
-    for face in [json!([0,1,4]),json!([0,1,2])] {
-        let input=json!({"mode":"surface","series":[{"points":[[0,0,0],[0,0,1],null],"triangles":[face]}]});
+    let (p, pixels) = draw(&mut s, &json!({}), &style, 480, 400);
+    assert_eq!(p["triangle_count"], 4);
+    assert!(pixels
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .any(|p| p[2] > 100 && p[1] > 70 && p[0] < 45));
+    assert!(pixels
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .any(|p| p[0] > 150 && p[1] < 50));
+    for face in [json!([0, 1, 4]), json!([0, 1, 2])] {
+        let input = json!({"mode":"surface","series":[{"points":[[0,0,0],[0,0,1],null],"triangles":[face]}]});
         assert!(Scene3D::from_json(&input.to_string()).is_err());
     }
 }
@@ -755,9 +788,16 @@ fn indexed_closed_mesh_preserves_vertical_faces_and_checks_indices() {
 #[test]
 fn top_engineering_camera_has_positive_x_right_and_positive_y_up() {
     let mut s = scene(json!({"mode":"points","series":[{"points":[[0,0,0],[1,0,0],[0,1,0]]}]}));
-    let p = packet(&mut s,&json!({"yaw":0,"pitch":90,"view_up":[0,1,0]}),&json!({"mode":"points"}),480,320,false);
-    let samples=p["samples"].as_array().unwrap();
-    let at=|i:usize,k:usize| samples[i]["point"][k].as_f64().unwrap();
-    assert!(at(1,0)>at(0,0));
-    assert!(at(2,1)<at(0,1));
+    let p = packet(
+        &mut s,
+        &json!({"yaw":0,"pitch":90,"view_up":[0,1,0]}),
+        &json!({"mode":"points"}),
+        480,
+        320,
+        false,
+    );
+    let samples = p["samples"].as_array().unwrap();
+    let at = |i: usize, k: usize| samples[i]["point"][k].as_f64().unwrap();
+    assert!(at(1, 0) > at(0, 0));
+    assert!(at(2, 1) < at(0, 1));
 }

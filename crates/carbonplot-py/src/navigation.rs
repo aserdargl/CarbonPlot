@@ -140,7 +140,7 @@ pub fn _carbon_plot_normalized_view_transform<'py>(
     let enabled = PyBool::new(py, true);
     for flag in ["subtract_mean", "log_x", "log_y"] {
         let value = mapping.call_method1("get", (flag,))?;
-        if value.is(&enabled) {
+        if value.is(enabled) {
             result.set_item(flag, &value)?;
         }
     }

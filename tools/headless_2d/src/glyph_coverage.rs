@@ -13,24 +13,6 @@ struct Cell {
     moment: i64,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn fractional_glyph_rectangle_keeps_signed_coverage() {
-        let mut target = Pixmap::new(2, 2).unwrap();
-        let mut raster = GlyphCoverage::new([0, -2, 2, 0]).unwrap();
-        let contour = [[64, -448], [320, -448], [320, -192], [64, -192], [64, -448]];
-        for edge in contour.windows(2) {
-            raster.edge(edge[0], edge[1]);
-        }
-        raster.paint(&mut target, [0, 0, 0, 255]);
-        let alpha: Vec<_> = target.data().chunks_exact(4).map(|p| p[3]).collect();
-        assert_eq!(alpha, [47, 15, 143, 47]);
-    }
-}
-
 /// Integrate edge fragments in the font rasterizer's upward 24.8 coordinate
 /// system. Keep the reciprocal and coverage rounding on that grid.
 pub(super) struct GlyphCoverage {
@@ -122,5 +104,29 @@ impl GlyphCoverage {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fractional_glyph_rectangle_keeps_signed_coverage() {
+        let mut target = Pixmap::new(2, 2).unwrap();
+        let mut raster = GlyphCoverage::new([0, -2, 2, 0]).unwrap();
+        let contour = [[64, -448], [320, -448], [320, -192], [64, -192], [64, -448]];
+        for edge in contour.windows(2) {
+            raster.edge(edge[0], edge[1]);
+        }
+        raster.paint(&mut target, [0, 0, 0, 255]);
+        let alpha: Vec<_> = target
+            .data()
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|p| p[3])
+            .collect();
+        assert_eq!(alpha, [47, 15, 143, 47]);
     }
 }

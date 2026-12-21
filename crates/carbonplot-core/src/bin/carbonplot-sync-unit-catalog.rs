@@ -3,7 +3,7 @@ use sha2::{Digest, Sha256};
 use std::{env, fs, io, path::Path, path::PathBuf};
 
 const SOURCE: &str = "rust/datenburg_accel/src/graphcalc_worksheet/units.rs";
-const DESTINATION: &str = "../carbonplot-py/src/unit_catalog.rs";
+const DESTINATION: &str = "src/unit_catalog.rs";
 const TEST_MODULE: &str =
     "#[cfg(test)]\n#[path = \"unit_program_tests.rs\"]\nmod program_tests;\n\n";
 const USAGE: &str = "Usage: carbonplot-sync-unit-catalog [--check] <datenburg_root>";

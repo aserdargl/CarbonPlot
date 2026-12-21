@@ -169,10 +169,14 @@ pub fn raster_outline(
     {
         return None;
     }
-    let elements = data[4..data.len() - 8].chunks_exact(20).map(|chunk| {
-        let number = |index| f64::from_be_bytes(chunk[index..index + 8].try_into().unwrap());
-        (chunk[3], [number(4), number(12)])
-    });
+    let elements = data[4..data.len() - 8]
+        .as_chunks::<20>()
+        .0
+        .iter()
+        .map(|chunk| {
+            let number = |index| f64::from_be_bytes(chunk[index..index + 8].try_into().unwrap());
+            (chunk[3], [number(4), number(12)])
+        });
     raster_elements(image, elements, extent, clip, scale, offset, color)
 }
 
@@ -528,10 +532,14 @@ pub fn fill_path(
         [0, 0, 0, 1] => false,
         _ => return None,
     };
-    let elements = data[4..data.len() - 8].chunks_exact(20).map(|chunk| {
-        let number = |index| f64::from_be_bytes(chunk[index..index + 8].try_into().unwrap());
-        (chunk[3], [number(4), number(12)])
-    });
+    let elements = data[4..data.len() - 8]
+        .as_chunks::<20>()
+        .0
+        .iter()
+        .map(|chunk| {
+            let number = |index| f64::from_be_bytes(chunk[index..index + 8].try_into().unwrap());
+            (chunk[3], [number(4), number(12)])
+        });
     // The rectangle specialization uses a different sample grid in Qt.
     if count == 5 {
         let points: Vec<_> = elements.clone().collect();

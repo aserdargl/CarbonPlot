@@ -101,7 +101,11 @@ impl Qt {
             .current_dir(&args.datenburg)
             .env(
                 "MPLCONFIGDIR",
-                args.output.join(if cfg!(windows) { "mpl-cache_x" } else { "mpl-cache" }),
+                args.output.join(if cfg!(windows) {
+                    "mpl-cache_x"
+                } else {
+                    "mpl-cache"
+                }),
             )
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -276,11 +280,15 @@ fn image(path: &Path, export: bool) -> Result<Vec<[u8; 4]>> {
     let bytes = &bytes[..frame.buffer_size()];
     match frame.color_type {
         ColorType::Rgba => Ok(bytes
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .map(|p| [p[0], p[1], p[2], p[3]])
             .collect()),
         ColorType::Rgb => Ok(bytes
-            .chunks_exact(3)
+            .as_chunks::<3>()
+            .0
+            .iter()
             .map(|p| [p[0], p[1], p[2], 255])
             .collect()),
         _ => Err(format!("Unsupported frame color type: {}", path.display()).into()),
@@ -334,6 +342,7 @@ fn compare(reference: &[[u8; 4]], candidate: &[[u8; 4]], step: &str) -> Value {
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 fn run_trial(
     args: &Args,
     qt: &mut Qt,

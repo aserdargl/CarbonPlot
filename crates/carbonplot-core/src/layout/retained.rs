@@ -63,7 +63,8 @@ impl LayoutCore {
 
     /// Install a compact line without serializing its coordinates into JSON.
     pub fn main_plot_ordered_line(&mut self, request: Value, points: &[[f64; 2]]) -> Result<Value> {
-        let mut result = crate::main_plot::prepare_ordered_line(&request, points).map_err(message)?;
+        let mut result =
+            crate::main_plot::prepare_ordered_line(&request, points).map_err(message)?;
         self.main_generation = self.main_generation.wrapping_add(1);
         result["result"]["main_scene"]["geometry_revision"] = Value::from(self.main_generation);
         self.main_pick_index = Some(crate::picking::PickIndex::from_ordered_line(points));
@@ -83,7 +84,9 @@ impl LayoutCore {
         sources: Vec<points::XyzSamples>,
     ) -> Result<Value> {
         if crate::view_transform::ViewTransform::from_config(&request["config"]).active() {
-            return Err(message("View transforms require 2D curves without error or band series."));
+            return Err(message(
+                "View transforms require 2D curves without error or band series.",
+            ));
         }
         if request["entries"].as_array().map(Vec::len) != Some(sources.len()) {
             return Err(message("XYZ source count does not match scene metadata"));

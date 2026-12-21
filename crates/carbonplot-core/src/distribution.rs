@@ -189,7 +189,7 @@ pub fn geometry_json(
     let mut result = statistics(values.to_vec());
     if !result.values.is_empty() {
         if violin {
-            violin_geometry(&mut result).map_err(str::to_string)?;
+            violin_geometry(&mut result).map_err(|s| crate::Error::Distribution(s.into()))?;
         } else {
             box_geometry(&mut result, count);
         }

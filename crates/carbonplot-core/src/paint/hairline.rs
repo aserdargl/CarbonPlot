@@ -62,7 +62,7 @@ impl<'a> RasterImage<'a> {
             {
                 return None;
             }
-            let mut points = run.chunks_exact(2);
+            let mut points = run.as_chunks::<2>().0.iter();
             let Some(first) = points.next() else {
                 continue;
             };
@@ -177,7 +177,7 @@ impl<'a> RasterImage<'a> {
             caps.swap(0, 1);
         }
         let slope = ((b[minor] - a[minor]) << 16) / (b[major] - a[major]);
-        let mut sample = (a[minor] - 32) * 1024 - (((a[major] & 63) - 32) * slope >> 6);
+        let mut sample = (a[minor] - 32) * 1024 - ((((a[major] & 63) - 32) * slope) >> 6);
         if caps[0] {
             a[major] -= 32;
             sample -= slope >> 1;
@@ -210,13 +210,13 @@ impl<'a> RasterImage<'a> {
             let length = (edge + 64).min(b[major]) - edge.max(a[major]);
             let cross = (sample >> 16) as i32;
             let fraction = (sample >> 8) & 255;
-            let coverage = [(255 - fraction) * length >> 6, fraction * length >> 6];
+            let coverage = [((255 - fraction) * length) >> 6, (fraction * length) >> 6];
             for (neighbor, alpha) in coverage.into_iter().enumerate() {
                 let mut pixel = [0; 2];
                 pixel[major] = pos as i32;
                 pixel[minor] = cross + neighbor as i32;
                 pixel[0] -= backing_x;
-                let alpha = opacity * alpha as u16 >> 8;
+                let alpha = (opacity * alpha as u16) >> 8;
                 if alpha != 0
                     && pixel[minor] >= self.clip[minor]
                     && pixel[minor] < self.clip[minor + 2]

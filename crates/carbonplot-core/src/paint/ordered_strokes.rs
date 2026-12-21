@@ -199,7 +199,11 @@ fn paint_tile(
             let offset = f64::from(origin);
             let [a, b, c, _] = stroke.color;
             image.draw(
-                projected.chunks_exact(2).map(|p| [p[0] - offset, p[1]]),
+                projected
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|p| [p[0] - offset, p[1]]),
                 true,
                 [c, b, a],
             );

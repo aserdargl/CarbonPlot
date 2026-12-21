@@ -144,8 +144,12 @@ impl Scene3D {
             packet["annotation_samples"] = json!(projected);
         }
         if !f.style.annotation_x_boundaries.is_empty() {
-            packet["annotation_x_boundaries"] = json!(f.style.annotation_x_boundaries.iter()
-                .map(|&x| self.project_x_boundary(x, f.rect)).collect::<Vec<_>>());
+            packet["annotation_x_boundaries"] = json!(f
+                .style
+                .annotation_x_boundaries
+                .iter()
+                .map(|&x| self.project_x_boundary(x, f.rect))
+                .collect::<Vec<_>>());
         }
         Ok(packet.to_string())
     }
@@ -163,7 +167,9 @@ impl Scene3D {
             let triangles = &self.triangles;
             let lines = &self.lines;
             {
-                let phases = if (f.style.mode != "surface" && f.style.mode != "points") || !f.style.line_series.is_empty() {
+                let phases = if (f.style.mode != "surface" && f.style.mode != "points")
+                    || !f.style.line_series.is_empty()
+                {
                     line_phases(lines, source, &f.vertices)
                 } else {
                     Vec::new()
@@ -280,22 +286,29 @@ impl Scene3D {
                     xyz[a]
                 }
             });
-            let source_indices = t.map(|i| self.vertices[i].sample.then_some(self.vertices[i].index));
+            let source_indices =
+                t.map(|i| self.vertices[i].sample.then_some(self.vertices[i].index));
             return Ok(json!({"kind":"surface","xyz":xyz,"series":self.vertices[t[0]].series,"source_indices":source_indices,"point":[x,y,closest,1.],"interpolated":true}).to_string());
         }
         Ok("null".into())
     }
     /// Stable source connectivity for external depth-tested mesh renderers.
     pub fn mesh_indices(&self) -> (Vec<u8>, Vec<u8>, Vec<u8>) {
-        let pack = |values: Vec<usize>| values.into_iter()
-            .flat_map(|v| (v as u64).to_le_bytes()).collect();
-        (pack(self.triangles.iter().flatten().copied().collect()),
-         pack(self.lines.iter().flat_map(|&(a,b)| [a,b]).collect()),
-         pack(self.vertices.iter().map(|vertex| vertex.series).collect()))
+        let pack = |values: Vec<usize>| {
+            values
+                .into_iter()
+                .flat_map(|v| (v as u64).to_le_bytes())
+                .collect()
+        };
+        (
+            pack(self.triangles.iter().flatten().copied().collect()),
+            pack(self.lines.iter().flat_map(|&(a, b)| [a, b]).collect()),
+            pack(self.vertices.iter().map(|vertex| vertex.series).collect()),
+        )
     }
 
     /// The CPU and GPU presenters consume the identical camera projection and colors.
-    pub fn projected_vertices(&self) -> Result<(Vec<u8>,Vec<u8>), String> {
+    pub fn projected_vertices(&self) -> Result<(Vec<u8>, Vec<u8>), String> {
         let frame = self.frame.as_ref().ok_or("Prepare a 3D frame first")?;
         let mut positions = Vec::with_capacity(frame.vertices.len() * 32);
         let mut colors = Vec::with_capacity(frame.vertices.len() * 4);
@@ -305,7 +318,7 @@ impl Scene3D {
             }
             colors.extend_from_slice(&vertex.color);
         }
-        Ok((positions,colors))
+        Ok((positions, colors))
     }
 
     pub fn statistics_json(&self) -> String {

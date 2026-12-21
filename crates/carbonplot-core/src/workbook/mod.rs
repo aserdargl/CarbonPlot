@@ -33,13 +33,25 @@ pub struct WorkbookTabPlan {
 
 impl WorkbookCore {
     pub fn tab_plan(&self, existing: &[(String, String)]) -> WorkbookTabPlan {
-        let tabs: Vec<_> = self.document.sheets.iter()
-            .map(|sheet| (sheet.id.clone(), sheet.name.clone())).collect();
+        let tabs: Vec<_> = self
+            .document
+            .sheets
+            .iter()
+            .map(|sheet| (sheet.id.clone(), sheet.name.clone()))
+            .collect();
         let active = tabs.iter().position(|(id, _)| id == &self.document.active);
-        let removed = existing.iter().filter(|(id, _)| !tabs.iter().any(|(wanted, _)| wanted == id))
-            .map(|(id, _)| id.clone()).collect();
+        let removed = existing
+            .iter()
+            .filter(|(id, _)| !tabs.iter().any(|(wanted, _)| wanted == id))
+            .map(|(id, _)| id.clone())
+            .collect();
         let rebuild = existing != tabs;
-        WorkbookTabPlan { tabs, active, rebuild, removed }
+        WorkbookTabPlan {
+            tabs,
+            active,
+            rebuild,
+            removed,
+        }
     }
 
     pub fn sheet_tab_commands(&self, id: &str) -> Vec<(String, bool)> {
@@ -68,7 +80,11 @@ impl WorkbookCore {
         serde_json::to_value(self.presented_ranges(request, language)?).map_err(message)
     }
 
-    fn presented_ranges(&self, request: serde_json::Value, language: &str) -> Result<Vec<RangePresentation>> {
+    fn presented_ranges(
+        &self,
+        request: serde_json::Value,
+        language: &str,
+    ) -> Result<Vec<RangePresentation>> {
         let request = serde_json::from_value(request).map_err(message)?;
         Ok(self
             .document
@@ -86,7 +102,10 @@ impl WorkbookCore {
         let markers = self.presented_ranges(request, language)?;
         let mut by_sheet = BTreeMap::<&str, Vec<&RangePresentation>>::new();
         for marker in &markers {
-            by_sheet.entry(&marker.marker.sheet_id).or_default().push(marker);
+            by_sheet
+                .entry(&marker.marker.sheet_id)
+                .or_default()
+                .push(marker);
         }
         Ok(serde_json::json!({
             "active": self.document.active,
@@ -133,17 +152,23 @@ impl WorkbookCore {
         self.apply_value_with_impact(action).map(|_| ())
     }
 
-    pub fn apply_value_with_impact(&mut self, action: serde_json::Value) -> Result<WorkbookActionImpact> {
+    pub fn apply_value_with_impact(
+        &mut self,
+        action: serde_json::Value,
+    ) -> Result<WorkbookActionImpact> {
         let action = serde_json::from_value(action).map_err(message)?;
         self.document.apply(action).map_err(message)
     }
 
     pub fn apply_spreadsheet_batch(&mut self, actions: serde_json::Value) -> Result<Vec<String>> {
         let actions: Vec<Action> = serde_json::from_value(actions).map_err(message)?;
-        let edits = actions.into_iter().map(|action| match action {
-            Action::Spreadsheet(edit) => self.document.prepare_spreadsheet(edit),
-            _ => Err("Expected a spreadsheet edit.".into()),
-        }).collect::<Result<Vec<_>>>()?;
+        let edits = actions
+            .into_iter()
+            .map(|action| match action {
+                Action::Spreadsheet(edit) => self.document.prepare_spreadsheet(edit),
+                _ => Err("Expected a spreadsheet edit.".into()),
+            })
+            .collect::<Result<Vec<_>>>()?;
         let mut changed = Vec::new();
         let mut seen = HashSet::new();
         for (index, edit) in edits {
@@ -203,10 +228,22 @@ mod tests {
         let row = [1, 1, 1, 3];
         let block = [1, 1, 2, 3];
         assert_eq!(series_pick_bounds(&[], false, "EN"), (None, true, ""));
-        assert_eq!(series_pick_bounds(&[row], false, "EN"), (Some(row), false, ""));
-        assert_eq!(series_pick_bounds(&[row], true, "EN"), (None, false, "Select one cell for the series name."));
-        assert_eq!(series_pick_bounds(&[block], true, "TR"), (None, true, "Tek bir satır veya sütun seçin."));
-        assert_eq!(series_pick_bounds(&[cell, row], false, "TR"), (None, true, "Tek bir satır veya sütun seçin."));
+        assert_eq!(
+            series_pick_bounds(&[row], false, "EN"),
+            (Some(row), false, "")
+        );
+        assert_eq!(
+            series_pick_bounds(&[row], true, "EN"),
+            (None, false, "Select one cell for the series name.")
+        );
+        assert_eq!(
+            series_pick_bounds(&[block], true, "TR"),
+            (None, true, "Tek bir satır veya sütun seçin.")
+        );
+        assert_eq!(
+            series_pick_bounds(&[cell, row], false, "TR"),
+            (None, true, "Tek bir satır veya sütun seçin.")
+        );
         assert_eq!(matrix_pick_bounds(&[block, row]), Some(block));
         assert_eq!(matrix_pick_bounds(&[row, block]), None);
     }
@@ -215,7 +252,10 @@ mod tests {
     fn range_endpoints_follow_visible_order_and_skip_hidden_or_out_of_bounds_sections() {
         let bounds = [[4, 1, 12, 6], [7, 2, 7, 2], [4, 0, 20, 6], [6, 3, 6, 3]];
         let endpoints = visible_range_endpoints(&bounds, &[12, 8, 4, 6], &[6, 3, 1], [20, 10]);
-        assert_eq!(endpoints, vec![Some([[12, 6], [6, 1]]), None, None, Some([[6, 3], [6, 3]])]);
+        assert_eq!(
+            endpoints,
+            vec![Some([[12, 6], [6, 1]]), None, None, Some([[6, 3], [6, 3]])]
+        );
         assert_eq!(ranges_at_cell(&bounds, 6, 3), vec![0, 2, 3]);
     }
 
@@ -225,7 +265,9 @@ mod tests {
 
         let mut workbook = WorkbookCore::new();
         for name in ["Source", "Reference"] {
-            workbook.apply_value(json!({"action": "add", "name": name})).unwrap();
+            workbook
+                .apply_value(json!({"action": "add", "name": name}))
+                .unwrap();
         }
         let state = workbook.snapshot_value();
         let first = &state["document"]["sheets"][0]["id"];
@@ -235,12 +277,23 @@ mod tests {
              "y_range": [0, 1, 2, 1], "y_sheet": second},
             {"name": "Reference", "x_range": [0, 1, 2, 1], "x_sheet": second}
         ]});
-        let plan = workbook.range_highlight_groups(request.clone(), "TR").unwrap();
-        assert_eq!(plan["markers"], workbook.range_highlight_plan(request, "TR").unwrap());
+        let plan = workbook
+            .range_highlight_groups(request.clone(), "TR")
+            .unwrap();
+        assert_eq!(
+            plan["markers"],
+            workbook.range_highlight_plan(request, "TR").unwrap()
+        );
         let markers = plan["markers"].as_array().unwrap();
         assert_eq!(plan["active"], *second);
-        assert_eq!(plan["by_sheet"][first.as_str().unwrap()], json!([markers[0]]));
-        assert_eq!(plan["by_sheet"][second.as_str().unwrap()], json!([markers[1], markers[2]]));
+        assert_eq!(
+            plan["by_sheet"][first.as_str().unwrap()],
+            json!([markers[0]])
+        );
+        assert_eq!(
+            plan["by_sheet"][second.as_str().unwrap()],
+            json!([markers[1], markers[2]])
+        );
     }
 
     #[test]
@@ -249,7 +302,9 @@ mod tests {
 
         let mut workbook = WorkbookCore::new();
         for name in ["First", "Second"] {
-            workbook.apply_value(json!({"action": "add", "name": name})).unwrap();
+            workbook
+                .apply_value(json!({"action": "add", "name": name}))
+                .unwrap();
         }
         let initial = workbook.tab_plan(&[]);
         assert_eq!(initial.active, Some(1));
@@ -258,14 +313,18 @@ mod tests {
 
         let first = &initial.tabs[0].0;
         let second = &initial.tabs[1].0;
-        workbook.apply_value(json!({"action": "rename", "id": first, "name": "Renamed"})).unwrap();
+        workbook
+            .apply_value(json!({"action": "rename", "id": first, "name": "Renamed"}))
+            .unwrap();
         let renamed = workbook.tab_plan(&initial.tabs);
         assert!(renamed.rebuild);
         assert_eq!(renamed.active, Some(1));
         assert!(renamed.removed.is_empty());
         assert_eq!(renamed.tabs[0], (first.clone(), "Renamed".into()));
 
-        workbook.apply_value(json!({"action": "remove", "id": second})).unwrap();
+        workbook
+            .apply_value(json!({"action": "remove", "id": second}))
+            .unwrap();
         let removed = workbook.tab_plan(&renamed.tabs);
         assert_eq!(removed.active, Some(0));
         assert_eq!(removed.removed, vec![second.clone()]);
@@ -277,7 +336,9 @@ mod tests {
 
         let mut workbook = WorkbookCore::new();
         for name in ["First", "Second"] {
-            workbook.apply_value(json!({"action": "add", "name": name, "cells": [["original"]]})).unwrap();
+            workbook
+                .apply_value(json!({"action": "add", "name": name, "cells": [["original"]]}))
+                .unwrap();
         }
         let before = workbook.snapshot_value();
         let first = &before["document"]["sheets"][0]["id"];
@@ -290,21 +351,34 @@ mod tests {
         ]);
         assert!(workbook.apply_spreadsheet_batch(edits.clone()).is_err());
         assert_eq!(workbook.snapshot_value(), before);
-        workbook.apply_value(json!({"action": "select", "id": first})).unwrap();
+        workbook
+            .apply_value(json!({"action": "select", "id": first}))
+            .unwrap();
         assert_eq!(workbook.snapshot_value()["can_undo"], false);
 
         edits[1]["rows"] = json!(30);
-        assert_eq!(workbook.apply_spreadsheet_batch(edits).unwrap(), vec![first.as_str().unwrap()]);
+        assert_eq!(
+            workbook.apply_spreadsheet_batch(edits).unwrap(),
+            vec![first.as_str().unwrap()]
+        );
         assert_eq!(workbook.snapshot_value()["can_undo"], true);
         workbook.apply_value(json!({"action": "undo"})).unwrap();
-        assert_eq!(workbook.snapshot_value()["document"]["sheets"][0]["cells"], json!([["original"]]));
-        assert_eq!(workbook.snapshot_value()["document"]["sheets"][1]["datasheet_state"], json!({"bold": true}));
+        assert_eq!(
+            workbook.snapshot_value()["document"]["sheets"][0]["cells"],
+            json!([["original"]])
+        );
+        assert_eq!(
+            workbook.snapshot_value()["document"]["sheets"][1]["datasheet_state"],
+            json!({"bold": true})
+        );
     }
 
     #[test]
     fn workbook_impact_distinguishes_spreadsheet_data_and_format_edits() {
         let mut workbook = WorkbookCore::new();
-        workbook.apply_value(serde_json::json!({"action": "add", "name": "Data"})).unwrap();
+        workbook
+            .apply_value(serde_json::json!({"action": "add", "name": "Data"}))
+            .unwrap();
         let sheet = workbook.active_sheet().to_owned();
         let mut action = serde_json::json!({
             "action": "spreadsheet", "id": sheet, "cells": [["=1+1", ""]],
@@ -319,8 +393,14 @@ mod tests {
         action["column_widths"] = serde_json::json!([[0, 190]]);
         let impact = workbook.apply_value_with_impact(action).unwrap();
         assert_eq!(impact.spreadsheet_changed, Some(false));
-        assert_eq!(workbook.snapshot_value()["document"]["sheets"][0]["cells"], serde_json::json!([["=1+1"]]));
-        assert_eq!(workbook.snapshot_value()["document"]["sheets"][0]["column_widths"]["0"], 190);
+        assert_eq!(
+            workbook.snapshot_value()["document"]["sheets"][0]["cells"],
+            serde_json::json!([["=1+1"]])
+        );
+        assert_eq!(
+            workbook.snapshot_value()["document"]["sheets"][0]["column_widths"]["0"],
+            190
+        );
     }
     #[test]
     fn tab_commands_target_identity_and_preserve_a_surviving_active_sheet() {

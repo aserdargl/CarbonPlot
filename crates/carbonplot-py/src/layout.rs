@@ -23,6 +23,22 @@ pub struct CarbonPlotLayout {
 }
 #[pymethods]
 impl CarbonPlotLayout {
+    /// Fit contiguous NumPy float64 columns. Return slope, intercept, R² and RMSE.
+    fn linear_fit(
+        &self,
+        x: numpy::PyReadonlyArray1<'_, f64>,
+        y: numpy::PyReadonlyArray1<'_, f64>,
+    ) -> PyResult<(f64, f64, f64, f64)> {
+        let fit = carbonplot_core::science::linear_fit(carbonplot_core::main_plot::SeriesEntry {
+            id: "numpy",
+            name: "",
+            x: x.as_slice().map_err(value_error)?,
+            y: y.as_slice().map_err(value_error)?,
+        })
+        .map_err(value_error)?;
+        Ok((fit.slope, fit.intercept, fit.r2, fit.rmse))
+    }
+
     #[new]
     fn new() -> Self {
         Self {
@@ -83,7 +99,9 @@ impl CarbonPlotLayout {
     ) -> PyResult<Vec<Option<[f64; 2]>>> {
         let plan = read_projection(projection)?;
         plan.validate().map_err(value_error)?;
-        Ok(projection.py().detach(|| plan.map_points(&points, from_screen)))
+        Ok(projection
+            .py()
+            .detach(|| plan.map_points(&points, from_screen)))
     }
     pub fn scan_path_projection(
         &self,
@@ -92,7 +110,9 @@ impl CarbonPlotLayout {
     ) -> PyResult<(Vec<Option<[f64; 2]>>, Option<[[f64; 2]; 2]>)> {
         let plan = read_projection(projection)?;
         plan.validate().map_err(value_error)?;
-        Ok(projection.py().detach(|| (plan.scan_points(&points), plan.scan_gap())))
+        Ok(projection
+            .py()
+            .detach(|| (plan.scan_points(&points), plan.scan_gap())))
     }
     pub fn scan_series_candidates<'py>(
         &self,
@@ -134,7 +154,9 @@ impl CarbonPlotLayout {
     ) -> PyResult<Option<((String, String), (String, String), bool, bool)>> {
         let state = transport::from_compatible_document(state)?;
         let bounds = transport::from_python(bounds)?;
-        Ok(self.core.main_plot_navigation_frame(state, bounds, cached, inspection, interaction_ready)
+        Ok(self
+            .core
+            .main_plot_navigation_frame(state, bounds, cached, inspection, interaction_ready)
             .map(|plan| (plan.frame, plan.data, plan.reuse, plan.preproject)))
     }
     pub fn main_plot_grid(
@@ -201,7 +223,8 @@ impl CarbonPlotLayout {
             check.call0()?;
         }
         let request = transport::axis_plan_input(payload, horizontal, vertical, check_cancelled)?;
-        let plan = py.detach(|| self.core.axis_plan(&request, &crate::units::AdapterUnits))
+        let plan = py
+            .detach(|| self.core.axis_plan(&request, &crate::units::AdapterUnits))
             .map_err(value_error)?;
         if let Some(check) = check_cancelled {
             check.call0()?;
@@ -245,7 +268,9 @@ impl CarbonPlotLayout {
         keys: Vec<String>,
         order: Vec<String>,
     ) -> PyResult<Vec<usize>> {
-        self.core.legend_order_indices(keys, order).map_err(value_error)
+        self.core
+            .legend_order_indices(keys, order)
+            .map_err(value_error)
     }
 
     #[pyo3(signature = (keys, order, selected=None, first=true))]
@@ -278,7 +303,11 @@ impl CarbonPlotLayout {
             check.call0()?;
         }
         let request = transport::from_plan_python(payload, check_cancelled)?;
-        let plan = py.detach(|| self.core.science_plan(&request, &crate::units::AdapterUnits))
+        let plan = py
+            .detach(|| {
+                self.core
+                    .science_plan(&request, &crate::units::AdapterUnits)
+            })
             .map_err(value_error)?;
         if let Some(check) = check_cancelled {
             check.call0()?;
@@ -321,7 +350,10 @@ impl CarbonPlotLayout {
     ) -> PyResult<Py<PyAny>> {
         let result = self
             .core
-            .series_bindings(transport::from_python(state)?, transport::from_python(action)?)
+            .series_bindings(
+                transport::from_python(state)?,
+                transport::from_python(action)?,
+            )
             .map_err(value_error)?;
         transport::to_python(state.py(), &result)
     }
@@ -365,7 +397,14 @@ impl CarbonPlotLayout {
             .ok_or_else(|| value_error("Invalid saved CarbonPlot series styles"))?;
         let result = self
             .core
-            .plot_edit_styles(styles, &saved_keys, &bindings, &current_bindings, &entry_ids, &palette)
+            .plot_edit_styles(
+                styles,
+                &saved_keys,
+                &bindings,
+                &current_bindings,
+                &entry_ids,
+                &palette,
+            )
             .map_err(value_error)?;
         transport::to_python(saved.py(), &serde_json::Value::Array(result))
     }
@@ -459,7 +498,15 @@ impl CarbonPlotLayout {
         right_labels: Option<f64>,
     ) -> ([f64; 4], f64, f64, f64) {
         carbonplot_core::axes::cartesian_margins(
-            advanced, sized_text, title, top_x, gap, top_bounds, font_metrics, title_height, right_labels,
+            advanced,
+            sized_text,
+            title,
+            top_x,
+            gap,
+            top_bounds,
+            font_metrics,
+            title_height,
+            right_labels,
         )
     }
     pub fn cartesian_log_ticks(
@@ -501,7 +548,13 @@ impl CarbonPlotLayout {
     ) -> PyResult<Py<PyAny>> {
         let changes = self
             .core
-            .plot_edit_range(transport::from_python(snapshot)?, axis, range, automatic, reset)
+            .plot_edit_range(
+                transport::from_python(snapshot)?,
+                axis,
+                range,
+                automatic,
+                reset,
+            )
             .map_err(value_error)?;
         transport::to_python(snapshot.py(), &changes)
     }
@@ -559,7 +612,8 @@ impl CarbonPlotLayout {
         active: Option<&str>,
         panels: Vec<(String, i32, i32, Option<[i32; 2]>)>,
     ) -> PyResult<(Vec<usize>, carbonplot_core::layout::PanelExportPlan)> {
-        self.core.workbook_panel_export_plan(grid, gap, enabled, active, &panels)
+        self.core
+            .workbook_panel_export_plan(grid, gap, enabled, active, &panels)
             .map_err(value_error)
     }
     pub fn panel_action(&mut self, request: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
@@ -569,8 +623,13 @@ impl CarbonPlotLayout {
             .map_err(value_error)?;
         transport::to_python(request.py(), &result)
     }
-    pub fn _workbook_series_change(&mut self, action: &str, request: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
-        let result = self.core
+    pub fn _workbook_series_change(
+        &mut self,
+        action: &str,
+        request: &Bound<'_, PyAny>,
+    ) -> PyResult<Py<PyAny>> {
+        let result = self
+            .core
             .workbook_series_change(action, transport::from_compatible_document(request)?)
             .map_err(value_error)?;
         transport::to_python(request.py(), &result)
@@ -627,8 +686,13 @@ impl CarbonPlotLayout {
             .workbook_axis_pools_json(request_json)
             .map_err(value_error)
     }
-    pub fn _navigate_workbook_axis_pools(&mut self, request: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
-        let result = self.core.navigate_workbook_axis_pools(transport::from_compatible_document(request)?)
+    pub fn _navigate_workbook_axis_pools(
+        &mut self,
+        request: &Bound<'_, PyAny>,
+    ) -> PyResult<Py<PyAny>> {
+        let result = self
+            .core
+            .navigate_workbook_axis_pools(transport::from_compatible_document(request)?)
             .map_err(value_error)?;
         transport::to_python(request.py(), &result)
     }
@@ -636,7 +700,9 @@ impl CarbonPlotLayout {
         self.core.workbook_axis_pool_members()
     }
     pub fn _resolve_workbook_panel_axes(&self, panels: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
-        let result = self.core.resolve_workbook_panel_axes(transport::from_compatible_document(panels)?)
+        let result = self
+            .core
+            .resolve_workbook_panel_axes(transport::from_compatible_document(panels)?)
             .map_err(value_error)?;
         transport::to_python(panels.py(), &result)
     }
@@ -726,7 +792,10 @@ impl CarbonPlotLayout {
             let result = py
                 .detach(|| self.core.main_plot_retained_xyz(request, sources))
                 .map_err(value_error)?;
-            self.main_points = self.core.main_xyz_samples().iter()
+            self.main_points = self
+                .core
+                .main_xyz_samples()
+                .iter()
                 .map(|samples| Py::new(py, CarbonPlotPoints::from_xyz_samples(samples)))
                 .collect::<PyResult<_>>()?;
             let output = transport::to_python_render(py, &result)?;
@@ -906,25 +975,36 @@ impl CarbonPlotLayout {
         py: Python<'py>,
         index: usize,
         count: usize,
-    ) -> PyResult<Option<(
-        Bound<'py, numpy::PyArray1<f64>>,
-        Bound<'py, numpy::PyArray1<f64>>,
-        Bound<'py, numpy::PyArray1<isize>>,
-        bool,
-        bool,
-        Option<(Bound<'py, numpy::PyArray1<f64>>, Bound<'py, numpy::PyArray1<f64>>)>,
-        Option<(f64, f64)>,
-    )>> {
-        let source = py.detach(|| self.core.main_line_source(index, count)).map_err(value_error)?;
-        Ok(source.map(|source| (
-            source.x.into_pyarray(py),
-            source.y.into_pyarray(py),
-            source.breaks.into_pyarray(py),
-            source.ordered,
-            source.backwards_run,
-            source.block_bounds.map(|(low, high)| (low.into_pyarray(py), high.into_pyarray(py))),
-            source.y_bounds,
-        )))
+    ) -> PyResult<
+        Option<(
+            Bound<'py, numpy::PyArray1<f64>>,
+            Bound<'py, numpy::PyArray1<f64>>,
+            Bound<'py, numpy::PyArray1<isize>>,
+            bool,
+            bool,
+            Option<(
+                Bound<'py, numpy::PyArray1<f64>>,
+                Bound<'py, numpy::PyArray1<f64>>,
+            )>,
+            Option<(f64, f64)>,
+        )>,
+    > {
+        let source = py
+            .detach(|| self.core.main_line_source(index, count))
+            .map_err(value_error)?;
+        Ok(source.map(|source| {
+            (
+                source.x.into_pyarray(py),
+                source.y.into_pyarray(py),
+                source.breaks.into_pyarray(py),
+                source.ordered,
+                source.backwards_run,
+                source
+                    .block_bounds
+                    .map(|(low, high)| (low.into_pyarray(py), high.into_pyarray(py))),
+                source.y_bounds,
+            )
+        }))
     }
 
     fn main_plot_marker_picture(

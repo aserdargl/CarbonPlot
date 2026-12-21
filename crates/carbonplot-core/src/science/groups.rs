@@ -204,7 +204,8 @@ pub(super) fn parse_raw_series(request: &Value) -> Vec<RawSeries> {
                 let x_label = pt["x_label"].as_str().unwrap_or("").to_string();
                 points.push(RawPoint {
                     col_index,
-                    replicate_index: pt["replicate_index"].as_u64().unwrap_or(col_index as u64) as usize,
+                    replicate_index: pt["replicate_index"].as_u64().unwrap_or(col_index as u64)
+                        as usize,
                     x_label,
                     x,
                     y,
@@ -391,7 +392,10 @@ pub(super) fn aggregate_replicates(
             let (mean_x, x_err) = if paired_xy {
                 let offsets = || samples.iter().map(|point| point.x - first.x);
                 let mean_offset = compensated(offsets()) / n as f64;
-                (first.x + mean_offset, selected_error(statistic, uncertainty(offsets(), mean_offset, n)))
+                (
+                    first.x + mean_offset,
+                    selected_error(statistic, uncertainty(offsets(), mean_offset, n)),
+                )
             } else {
                 (first.x, 0.)
             };
@@ -505,7 +509,8 @@ pub(super) fn aggregate_replicates(
             "Yatay hata için sayısal X eksenli çizgi veya dağılım grafiği gerekir."
         } else {
             "Horizontal error requires a line or scatter plot with a numeric X axis."
-        }.to_string()
+        }
+        .to_string()
     } else if grouped_series_count == 0 && !raw_series.is_empty() {
         if tr {
             "Tekrarlı seri grubu algılanmadı (ör. P20-1, P20-2 veya aynı adlı satırlar)."

@@ -125,7 +125,30 @@ fn distinct_x_count(xs: &[f64]) -> usize {
     sorted.len()
 }
 
-fn fit_linear_series(xs: &[f64], ys: &[f64], log_x: bool, tr: bool) -> Result<Value, String> {
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LinearFit {
+    pub slope: f64,
+    pub intercept: f64,
+    pub r2: f64,
+    pub rmse: f64,
+}
+
+/// Fit finite XY columns using the same least-squares kernel as the science plan.
+pub fn linear_fit(entry: crate::main_plot::SeriesEntry<'_>) -> crate::Result<LinearFit> {
+    use crate::error::{Axis, InputCode};
+    entry.validate()?;
+    let fit = linear_kernel(entry.x, entry.y, false)
+        .map_err(|_| entry.error(InputCode::Singular, Some(Axis::X), None))?;
+    if ![fit.slope, fit.intercept, fit.r2, fit.rmse]
+        .iter()
+        .all(|v| v.is_finite())
+    {
+        return Err(entry.error(InputCode::Overflow, None, None));
+    }
+    Ok(fit)
+}
+
+fn linear_kernel(xs: &[f64], ys: &[f64], tr: bool) -> Result<LinearFit, String> {
     if distinct_x_count(xs) < 2 {
         return Err(if tr {
             "doğrusal uydurma için en az 2 farklı X noktası gerekir".into()
@@ -150,6 +173,21 @@ fn fit_linear_series(xs: &[f64], ys: &[f64], log_x: bool, tr: bool) -> Result<Va
     let intercept = my - slope * mx;
     let preds: Vec<f64> = xs.iter().map(|&x| slope * x + intercept).collect();
     let (r2, rmse) = r2_and_rmse(ys, &preds);
+    Ok(LinearFit {
+        slope,
+        intercept,
+        r2,
+        rmse,
+    })
+}
+
+fn fit_linear_series(xs: &[f64], ys: &[f64], log_x: bool, tr: bool) -> Result<Value, String> {
+    let LinearFit {
+        slope,
+        intercept,
+        r2,
+        rmse,
+    } = linear_kernel(xs, ys, tr)?;
     let x_min = xs.iter().copied().fold(f64::INFINITY, f64::min);
     let x_max = xs.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     let points = sample_fit_curve(x_min, x_max, log_x, |x| Some(slope * x + intercept));

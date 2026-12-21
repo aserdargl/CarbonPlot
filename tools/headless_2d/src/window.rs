@@ -1,4 +1,4 @@
-use carbonplot_core::navigation::{pan_bounds, wheel_zoom_bounds};
+use carbonplot_headless_2d::viewport::{zoom, Drag};
 use carbonplot_headless_2d::{Chart, ChartOptions};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -57,7 +57,7 @@ struct State<'a> {
     chart: Chart<'a>,
     view: Option<[f64; 4]>,
     frame: Option<Frame>,
-    drag: Option<([f64; 2], [f64; 4], [f64; 2])>,
+    drag: Option<Drag>,
     path: Option<PathBuf>,
     title: Vec<u16>,
     buttons: [HWND; 4],
@@ -445,7 +445,7 @@ unsafe fn paint(window: HWND, state: &RefCell<State<'_>>) {
                     Ok(image) => {
                         let size = [image.width() as i32, image.height() as i32];
                         let mut bitmap = image.take();
-                        for p in bitmap.chunks_exact_mut(4) {
+                        for p in bitmap.as_chunks_mut::<4>().0 {
                             let uncovered = 255 - p[3];
                             for channel in &mut p[..3] {
                                 *channel = channel.saturating_add(uncovered);
@@ -640,13 +640,8 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             ];
             let mut state = state.borrow_mut();
             if message == WM_MOUSEMOVE {
-                if let Some((start, bounds, size)) = state.drag {
-                    state.view = Some(pan_bounds(
-                        bounds,
-                        [cursor[0] - start[0], cursor[1] - start[1]],
-                        size,
-                        [false, false],
-                    ));
+                if let Some(drag) = state.drag {
+                    state.view = Some(drag.at(cursor));
                     state.frame = None;
                     InvalidateRect(window, null(), 0);
                 }
@@ -656,22 +651,16 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             if let Ok(plot) = state.chart.plot_bounds(state.view) {
                 let next = match message {
                     WM_LBUTTONDOWN if inside(cursor, plot) => {
-                        state.drag = Some((cursor, domain, [plot[2], plot[3]]));
+                        state.drag = Some(Drag::begin(cursor, domain, plot));
                         drop(state);
                         SetFocus(window);
                         SetCapture(window);
                         return 0;
                     }
                     WM_LBUTTONDBLCLK if inside(cursor, plot) => Some(None),
-                    WM_MOUSEWHEEL if inside(cursor, plot) => wheel_zoom_bounds(
-                        domain,
-                        plot,
-                        cursor,
-                        [false, false],
-                        (w >> 16) as i16 as i32,
-                        0,
-                    )
-                    .map(Some),
+                    WM_MOUSEWHEEL if inside(cursor, plot) => {
+                        zoom(domain, plot, cursor, (w >> 16) as i16 as i32, 0).map(Some)
+                    }
                     _ => None,
                 };
                 if let Some(view) = next {

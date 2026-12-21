@@ -11,7 +11,7 @@ name = "carbonplot_native"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-carbonplot-core = { path = "../carbonplot-core" }
+carbonplot-core = { path = "../carbonplot-core", features = ["unit-catalog"] }
 carbonplot-qt-codec = { path = "../carbonplot-qt-codec" }
 pyo3 = { version = "0.28", features = ["abi3-py310"] }
 numpy = "0.28"

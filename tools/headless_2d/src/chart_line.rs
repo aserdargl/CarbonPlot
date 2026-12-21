@@ -166,7 +166,9 @@ fn draw_chart_line_with_pool(
             let [r, g, b, _] = view.color;
             for run in &runs {
                 let points = run
-                    .chunks_exact(2)
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
                     .map(|point| [point[0] - f64::from(outer_left), point[1]]);
                 image.draw(points, true, [b, g, r]);
             }

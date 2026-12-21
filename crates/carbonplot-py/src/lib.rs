@@ -16,7 +16,6 @@ mod picking;
 mod qt_stroke;
 mod scene3d;
 mod transport;
-mod unit_catalog;
 mod units;
 mod workbook;
 
@@ -53,10 +52,25 @@ fn value_error(error: impl ToString) -> PyErr {
 
 #[pyfunction(signature = (mode, chart, display, saved_bars, saved_direction))]
 fn _carbon_plot_replicate_error_policy(
-    mode: &str, chart: &str, display: &str, saved_bars: Option<bool>, saved_direction: Option<&str>,
+    mode: &str,
+    chart: &str,
+    display: &str,
+    saved_bars: Option<bool>,
+    saved_direction: Option<&str>,
 ) -> (bool, bool, bool, bool) {
-    let policy = carbonplot_core::axes::replicate_error_policy(mode, chart, display, saved_bars, saved_direction);
-    (policy.bars_visible, policy.uses_saved_direction, policy.horizontal_extent, policy.vertical_extent)
+    let policy = carbonplot_core::axes::replicate_error_policy(
+        mode,
+        chart,
+        display,
+        saved_bars,
+        saved_direction,
+    );
+    (
+        policy.bars_visible,
+        policy.uses_saved_direction,
+        policy.horizontal_extent,
+        policy.vertical_extent,
+    )
 }
 
 #[pyfunction]
@@ -168,8 +182,14 @@ fn _carbon_plot_stage_export(
 fn carbonplot_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(_carbon_plot_fit_value_label, m)?)?;
     m.add_function(wrap_pyfunction!(_carbon_plot_replicate_error_policy, m)?)?;
-    m.add_function(wrap_pyfunction!(transport::_carbon_plot_axis_plan_points, m)?)?;
-    m.add_function(wrap_pyfunction!(transport::_carbon_plot_linear_axis_inputs, m)?)?;
+    m.add_function(wrap_pyfunction!(
+        transport::_carbon_plot_axis_plan_points,
+        m
+    )?)?;
+    m.add_function(wrap_pyfunction!(
+        transport::_carbon_plot_linear_axis_inputs,
+        m
+    )?)?;
     m.add_function(wrap_pyfunction!(_carbon_plot_visible_value_labels, m)?)?;
     m.add_function(wrap_pyfunction!(_carbon_plot_marker_geometry, m)?)?;
     m.add_function(wrap_pyfunction!(_carbon_plot_workspace_marker_style, m)?)?;
@@ -192,7 +212,10 @@ fn carbonplot_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<transport::CurveProjection>()?;
     m.add_class::<transport::StackedBars>()?;
     m.add_function(wrap_pyfunction!(library::_carbon_plot_library_datasets, m)?)?;
-    m.add_function(wrap_pyfunction!(library::input::_carbon_plot_matrix_cells, m)?)?;
+    m.add_function(wrap_pyfunction!(
+        library::input::_carbon_plot_matrix_cells,
+        m
+    )?)?;
     m.add_function(wrap_pyfunction!(paint::carbon_plot_heatmap_colors, m)?)?;
     m.add_function(wrap_pyfunction!(paint::carbon_plot_heatmap_pick_cells, m)?)?;
     m.add_function(wrap_pyfunction!(paint::_carbon_plot_heatmap_layout, m)?)?;
@@ -205,9 +228,15 @@ fn carbonplot_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(paint::_carbon_plot_clip_mask, m)?)?;
     m.add_class::<paint::PainterClipCapture>()?;
     m.add_function(wrap_pyfunction!(paint::_carbon_plot_strip_schedule, m)?)?;
-    m.add_function(wrap_pyfunction!(paint::_carbon_plot_share_strip_projection, m)?)?;
+    m.add_function(wrap_pyfunction!(
+        paint::_carbon_plot_share_strip_projection,
+        m
+    )?)?;
     m.add_function(wrap_pyfunction!(paint::_carbon_plot_strip_workers, m)?)?;
-    m.add_function(wrap_pyfunction!(paint::_carbon_plot_raster_stroke_colors, m)?)?;
+    m.add_function(wrap_pyfunction!(
+        paint::_carbon_plot_raster_stroke_colors,
+        m
+    )?)?;
     m.add_function(wrap_pyfunction!(paint::_carbon_plot_raster_stop_colors, m)?)?;
     m.add_function(wrap_pyfunction!(paint::_carbon_plot_raster_argb, m)?)?;
     m.add_class::<paint::ContourPalette>()?;
@@ -216,8 +245,14 @@ fn carbonplot_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(paint::_carbon_plot_wide_pens_eligible, m)?)?;
     m.add_class::<paint::RasterProjectedRun>()?;
     m.add_function(wrap_pyfunction!(paint::_carbon_plot_decode_linear_runs, m)?)?;
-    m.add_function(wrap_pyfunction!(paint::_carbon_plot_decode_qt_replay_runs, m)?)?;
-    m.add_function(wrap_pyfunction!(paint::_carbon_plot_encode_linear_contour, m)?)?;
+    m.add_function(wrap_pyfunction!(
+        paint::_carbon_plot_decode_qt_replay_runs,
+        m
+    )?)?;
+    m.add_function(wrap_pyfunction!(
+        paint::_carbon_plot_encode_linear_contour,
+        m
+    )?)?;
     m.add_class::<paint::RasterLinePolicy>()?;
     m.add_function(wrap_pyfunction!(paint::_carbon_plot_dash_pattern, m)?)?;
     m.add_function(wrap_pyfunction!(paint::_carbon_plot_pen_dash_defaults, m)?)?;
@@ -239,7 +274,10 @@ fn carbonplot_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(paint::_carbon_plot_raster_bars, m)?)?;
     m.add_function(wrap_pyfunction!(paint::_carbon_plot_raster_heatmap, m)?)?;
     m.add_function(wrap_pyfunction!(paint::_carbon_plot_heatmap_colorbar, m)?)?;
-    m.add_function(wrap_pyfunction!(paint::_carbon_plot_heatmap_value_label, m)?)?;
+    m.add_function(wrap_pyfunction!(
+        paint::_carbon_plot_heatmap_value_label,
+        m
+    )?)?;
     m.add_function(wrap_pyfunction!(paint::_carbon_plot_matrix_frame, m)?)?;
     #[cfg(windows)]
     m.add_function(wrap_pyfunction!(emf::_carbon_plot_record_emf_path, m)?)?;
@@ -251,13 +289,31 @@ fn carbonplot_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
         m
     )?)?;
     m.add_function(wrap_pyfunction!(navigation::carbon_plot_box_zoom, m)?)?;
-    m.add_function(wrap_pyfunction!(navigation::_carbon_plot_refresh_view_bounds, m)?)?;
-    m.add_function(wrap_pyfunction!(navigation::_carbon_plot_linked_view_plan, m)?)?;
-    m.add_function(wrap_pyfunction!(navigation::_carbon_plot_resolve_axis_groups, m)?)?;
-    m.add_function(wrap_pyfunction!(navigation::_carbon_plot_normalized_view_transform, m)?)?;
-    m.add_function(wrap_pyfunction!(navigation::_carbon_plot_supports_view_transform, m)?)?;
+    m.add_function(wrap_pyfunction!(
+        navigation::_carbon_plot_refresh_view_bounds,
+        m
+    )?)?;
+    m.add_function(wrap_pyfunction!(
+        navigation::_carbon_plot_linked_view_plan,
+        m
+    )?)?;
+    m.add_function(wrap_pyfunction!(
+        navigation::_carbon_plot_resolve_axis_groups,
+        m
+    )?)?;
+    m.add_function(wrap_pyfunction!(
+        navigation::_carbon_plot_normalized_view_transform,
+        m
+    )?)?;
+    m.add_function(wrap_pyfunction!(
+        navigation::_carbon_plot_supports_view_transform,
+        m
+    )?)?;
     m.add_function(wrap_pyfunction!(inspection::_carbon_plot_display_value, m)?)?;
-    m.add_function(wrap_pyfunction!(inspection::_carbon_plot_inspector_text, m)?)?;
+    m.add_function(wrap_pyfunction!(
+        inspection::_carbon_plot_inspector_text,
+        m
+    )?)?;
     m.add_function(wrap_pyfunction!(inspection::_carbon_plot_hover_text, m)?)?;
     m.add_function(wrap_pyfunction!(navigation::_carbon_plot_pan_bounds, m)?)?;
     m.add_function(wrap_pyfunction!(
@@ -270,12 +326,33 @@ fn carbonplot_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<scene3d::CarbonPlotScene3D>()?;
     m.add_function(wrap_pyfunction!(scene3d::_carbon_plot_3d_series_styles, m)?)?;
     m.add_function(wrap_pyfunction!(scene3d::_carbon_plot_xyz_request, m)?)?;
-    m.add_function(wrap_pyfunction!(scene3d::_carbon_plot_matrix_3d_axis_limits, m)?)?;
-    m.add_function(wrap_pyfunction!(scene3d::_carbon_plot_3d_category_ticks, m)?)?;
-    m.add_function(wrap_pyfunction!(scene3d::_carbon_plot_3d_visible_axis_ticks, m)?)?;
-    m.add_function(wrap_pyfunction!(scene3d::_carbon_plot_3d_colorbar_layout, m)?)?;
-    m.add_function(wrap_pyfunction!(scene3d::_carbon_plot_3d_axis_tick_label_box, m)?)?;
-    m.add_function(wrap_pyfunction!(scene3d::_carbon_plot_3d_axis_title_placement, m)?)?;
-    m.add_function(wrap_pyfunction!(scene3d::_carbon_plot_3d_fit_axis_title, m)?)?;
+    m.add_function(wrap_pyfunction!(
+        scene3d::_carbon_plot_matrix_3d_axis_limits,
+        m
+    )?)?;
+    m.add_function(wrap_pyfunction!(
+        scene3d::_carbon_plot_3d_category_ticks,
+        m
+    )?)?;
+    m.add_function(wrap_pyfunction!(
+        scene3d::_carbon_plot_3d_visible_axis_ticks,
+        m
+    )?)?;
+    m.add_function(wrap_pyfunction!(
+        scene3d::_carbon_plot_3d_colorbar_layout,
+        m
+    )?)?;
+    m.add_function(wrap_pyfunction!(
+        scene3d::_carbon_plot_3d_axis_tick_label_box,
+        m
+    )?)?;
+    m.add_function(wrap_pyfunction!(
+        scene3d::_carbon_plot_3d_axis_title_placement,
+        m
+    )?)?;
+    m.add_function(wrap_pyfunction!(
+        scene3d::_carbon_plot_3d_fit_axis_title,
+        m
+    )?)?;
     Ok(())
 }

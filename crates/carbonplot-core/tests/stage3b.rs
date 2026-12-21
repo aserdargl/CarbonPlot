@@ -272,7 +272,7 @@ fn zero_and_nonfinite_extreme_spans() {
             }
         } else {
             let bounds = r["main_scene"]["bounds"].as_array().unwrap();
-            for pair in bounds.chunks_exact(2) {
+            for pair in bounds.as_chunks::<2>().0 {
                 let (lo, hi) = (pair[0].as_f64().unwrap(), pair[1].as_f64().unwrap());
                 assert!(lo.is_finite() && hi.is_finite() && hi > lo);
             }

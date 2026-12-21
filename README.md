@@ -41,6 +41,12 @@ fn main() -> carbonplot_core::Result<()> {
 
 The printed JSON has `supported: true`. Look at `result.main_scene` for the Cartesian geometry, `result.analysis.series` for the source points and `result.recipe` for chart settings. Use a unique series ID even when display names match. To compare two sensors, add another entry with its own ID and paired X and Y arrays.
 
+## Borrow numeric columns in the development checkout
+
+Run `cargo run --locked -p carbonplot-core --example science`. The [typed example](crates/carbonplot-core/examples/science.rs) borrows finite X and Y slices for plotting and linear regression. Use `Chart::from_plot` in the renderer to draw the prepared data directly. Use `PlotRequest::snapshot` when you need JSON inspection records. These APIs are newer than the tagged example above.
+
+See [architecture](ARCHITECTURE.md) for the optional unit catalog, NumPy path and migration notes. [Contributing](CONTRIBUTING.md) covers tests and examples.
+
 ## Choose the part you need
 
 | Task | Entry point | What it provides |

@@ -386,7 +386,9 @@ pub(super) fn raster_into(
                 } else {
                     Vec::new()
                 },
-                lines: if (style.mode != "surface" && style.mode != "points") || !style.line_series.is_empty() {
+                lines: if (style.mode != "surface" && style.mode != "points")
+                    || !style.line_series.is_empty()
+                {
                     job.lines
                         .par_iter()
                         .map(|&(a, b)| {

@@ -122,34 +122,6 @@ pub(crate) fn contains_screen_point([x, y, width, height]: [f64; 4], [px, py]: [
     !(left == right || top == bottom || px < left || px > right || py < top || py > bottom)
 }
 
-#[cfg(test)]
-mod screen_tests {
-    use super::*;
-
-    #[test]
-    fn screen_index_uses_inclusive_point_radius_then_last_rectangle() {
-        let mut points: Vec<_> = (0..800).map(|i| (i, [100. + i as f64, 300.])).collect();
-        points.extend([
-            (800, [8., 10.]),
-            (801, [12., 10.]),
-            (802, [f64::INFINITY, 0.]),
-        ]);
-        let index = ScreenHitIndex::new(
-            points,
-            vec![
-                (0, [0., 0., 25., 25.]),
-                (1, [30., 30., -20., -20.]),
-                (2, [10., 10., 0., 5.]),
-            ],
-        );
-        assert_eq!(index.pick([10., 10.], 2.), Some(801));
-        assert_eq!(index.pick([10., 10.], 1.), Some(1));
-        assert_eq!(index.pick([0., 0.], 0.), Some(0));
-        assert_eq!(index.pick([0., 0.], f64::INFINITY), Some(800));
-        assert_eq!(index.pick([99., 99.], 0.), None);
-    }
-}
-
 pub struct PickIndex {
     points: Vec<Point>,
     nodes: Vec<Node>,
@@ -354,5 +326,33 @@ impl PickIndex {
             }
         }
         result
+    }
+}
+
+#[cfg(test)]
+mod screen_tests {
+    use super::*;
+
+    #[test]
+    fn screen_index_uses_inclusive_point_radius_then_last_rectangle() {
+        let mut points: Vec<_> = (0..800).map(|i| (i, [100. + i as f64, 300.])).collect();
+        points.extend([
+            (800, [8., 10.]),
+            (801, [12., 10.]),
+            (802, [f64::INFINITY, 0.]),
+        ]);
+        let index = ScreenHitIndex::new(
+            points,
+            vec![
+                (0, [0., 0., 25., 25.]),
+                (1, [30., 30., -20., -20.]),
+                (2, [10., 10., 0., 5.]),
+            ],
+        );
+        assert_eq!(index.pick([10., 10.], 2.), Some(801));
+        assert_eq!(index.pick([10., 10.], 1.), Some(1));
+        assert_eq!(index.pick([0., 0.], 0.), Some(0));
+        assert_eq!(index.pick([0., 0.], f64::INFINITY), Some(800));
+        assert_eq!(index.pick([99., 99.], 0.), None);
     }
 }

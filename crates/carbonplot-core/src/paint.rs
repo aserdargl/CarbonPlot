@@ -12,8 +12,8 @@ pub mod dash_pattern;
 pub mod gradient;
 pub mod hairline;
 pub mod heatmap;
-pub mod matrix;
 pub mod main_line_policy;
+pub mod matrix;
 pub mod ordered_strokes;
 pub mod polyline_dash;
 pub mod polyline_outline;
@@ -293,12 +293,14 @@ pub fn stamp_markers(
         return None;
     }
     let sprite: Vec<u32> = sprite
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
         .collect();
     let mut layer = vec![0_u32; width * height];
     let (w, h) = (width as i64, height as i64);
-    for p in points.chunks_exact(2) {
+    for p in points.as_chunks::<2>().0 {
         let x0 = (p[0] * dpr - anchor[0]).round();
         let y0 = (p[1] * dpr - anchor[1]).round();
         if !x0.is_finite() || !y0.is_finite() || x0.abs() > 1e9 || y0.abs() > 1e9 {
@@ -358,7 +360,9 @@ mod stamp_tests {
         )
         .unwrap();
         let l: Vec<u32> = out
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
             .collect();
         assert_eq!(l[1 * 4 + 1], 0xFFFF0000);

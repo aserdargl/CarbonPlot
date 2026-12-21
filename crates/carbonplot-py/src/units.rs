@@ -6,7 +6,7 @@ pub(crate) struct AdapterUnits;
 impl UnitResolver for AdapterUnits {
     fn temperature_affine(&self, unit: &str) -> Result<KelvinAffine> {
         let (scale, offset) =
-            crate::unit_catalog::temperature_unit_kelvin_affine(unit).map_err(Error::from)?;
+            carbonplot_core::units::catalog_affine(unit).map_err(Error::Analysis)?;
         KelvinAffine::new(scale, offset)
     }
 }

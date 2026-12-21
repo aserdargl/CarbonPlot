@@ -26,8 +26,11 @@ pub mod layout;
 pub mod library;
 pub mod presentation;
 pub mod render_jobs;
-pub mod units;
+#[cfg(feature = "unit-catalog")]
+#[rustfmt::skip]
+mod unit_catalog;
 pub mod uncertainty;
+pub mod units;
 mod view_transform;
 pub use view_transform::{VIEW_TRANSFORM_MODES, VIEW_TRANSFORM_PLOT_TYPES};
 pub mod workbook;

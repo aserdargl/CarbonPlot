@@ -22,12 +22,23 @@ impl Executor {
 
     pub fn new(workers: usize) -> Result<Self> {
         validate_workers(workers)?;
+        Self::with_worker_limit(workers, MAX_WORKERS)
+    }
+
+    /// Explicit host budget. Never request more threads than Rayon can provide.
+    pub fn with_worker_limit(workers: usize, limit: usize) -> Result<Self> {
+        let limit = limit.min(rayon::max_num_threads());
+        if workers == 0 || workers > limit {
+            return Err(Error::WorkerLimit { workers, limit });
+        }
         let pool = ThreadPoolBuilder::new()
             .num_threads(workers)
             .thread_name(|index| format!("carbonplot-cpu-{index}"))
             .build()
             .map_err(|error| Error::PoolBuild(error.to_string()))?;
-        Self::from_pool(Arc::new(pool))
+        Ok(Self {
+            pool: Arc::new(pool),
+        })
     }
 
     pub fn from_pool(pool: Arc<ThreadPool>) -> Result<Self> {
@@ -68,6 +79,8 @@ mod tests {
 
     #[test]
     fn bounded_and_injected_pools() {
+        assert_eq!(Executor::with_worker_limit(9, 9).unwrap().worker_count(), 9);
+        assert!(Executor::with_worker_limit(9, 8).is_err());
         for count in [0, 9, usize::MAX] {
             assert!(
                 matches!(Executor::new(count), Err(Error::InvalidWorkerCount(n)) if n == count)

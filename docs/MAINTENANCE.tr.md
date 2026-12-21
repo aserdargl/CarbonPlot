@@ -8,6 +8,8 @@ CarbonPlot deposunun kökünden, Datenburg kaynak ağacını göstererek çalı�
 cargo run --locked -p carbonplot-core --bin carbonplot-sync-unit-catalog -- D:/MySoftware/Datenburg --check
 ```
 
+Katalog `crates/carbonplot-core/src/unit_catalog.rs` altında tutulur. Python bağdaştırıcısı `unit-catalog` özelliğini etkinleştirir.
+
 Gömülü kataloğu yeniden üretmek için `--check` seçeneğini kaldır.
 
 ## Windows ABI3 paketi

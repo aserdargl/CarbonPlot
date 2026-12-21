@@ -29,7 +29,13 @@ impl CurveProjection {
         reversed: [bool; 2],
         y_break: Option<[f64; 5]>,
     ) -> Self {
-        Self(carbonplot_core::coordinates::CurveProjection { viewport, domain, log_axes, reversed, y_break })
+        Self(carbonplot_core::coordinates::CurveProjection {
+            viewport,
+            domain,
+            log_axes,
+            reversed,
+            y_break,
+        })
     }
 
     fn _screen_x(&self, axis_value: f64) -> f64 {
@@ -52,10 +58,16 @@ impl CurveProjection {
         if !smoothed {
             if let Ok(native) = points.cast::<CarbonPlotPoints>() {
                 let native = native.get();
-                return py.detach(|| {
-                    native.points.curve_coordinates(start..end, numeric_x)
-                        .map(|points| self.project(points))
-                }).ok_or_else(|| PyValueError::new_err("Invalid CarbonPlot curve projection range"));
+                return py
+                    .detach(|| {
+                        native
+                            .points
+                            .curve_coordinates(start..end, numeric_x)
+                            .map(|points| self.project(points))
+                    })
+                    .ok_or_else(|| {
+                        PyValueError::new_err("Invalid CarbonPlot curve projection range")
+                    });
             }
         }
         let mut coordinates = Vec::with_capacity(end.saturating_sub(start));
@@ -66,7 +78,10 @@ impl CurveProjection {
             } else if numeric_x {
                 (point.get_item("x")?, point.get_item("y")?)
             } else {
-                (point.call_method1("get", ("col_index", 0.))?, point.get_item("y")?)
+                (
+                    point.call_method1("get", ("col_index", 0.))?,
+                    point.get_item("y")?,
+                )
             };
             coordinates.push([curve_number(x)?, curve_number(y)?]);
         }
@@ -86,9 +101,16 @@ impl CurveProjection {
         margin: f64,
         points: Vec<[f64; 2]>,
     ) -> Vec<Option<([f64; 4], f64, f64)>> {
-        py.detach(|| points.into_iter().map(|point| {
-            carbonplot_core::bars::grouped_bar(&self.0, widths, slot, baseline, margin, point)
-        }).collect())
+        py.detach(|| {
+            points
+                .into_iter()
+                .map(|point| {
+                    carbonplot_core::bars::grouped_bar(
+                        &self.0, widths, slot, baseline, margin, point,
+                    )
+                })
+                .collect()
+        })
     }
 
     fn confidence_bounds(
@@ -96,9 +118,12 @@ impl CurveProjection {
         py: Python<'_>,
         points: Vec<([f64; 2], [f64; 2])>,
     ) -> Vec<([f64; 2], [f64; 2])> {
-        py.detach(|| points.into_iter()
-            .filter_map(|(center, bounds)| self.0.confidence_bounds(center, bounds))
-            .collect())
+        py.detach(|| {
+            points
+                .into_iter()
+                .filter_map(|(center, bounds)| self.0.confidence_bounds(center, bounds))
+                .collect()
+        })
     }
 
     fn curve_error_lines(
@@ -107,7 +132,8 @@ impl CurveProjection {
         points: Vec<carbonplot_core::uncertainty::PointBounds>,
         reverse_clip: bool,
     ) -> PyResult<Vec<carbonplot_core::uncertainty::Line>> {
-        py.detach(|| self.0.curve_error_lines(&points, reverse_clip)).map_err(crate::value_error)
+        py.detach(|| self.0.curve_error_lines(&points, reverse_clip))
+            .map_err(crate::value_error)
     }
 
     fn grouped_error_lines(
@@ -117,7 +143,8 @@ impl CurveProjection {
         bounds: [f64; 2],
         bar_width: f64,
     ) -> Option<[carbonplot_core::uncertainty::Line; 3]> {
-        self.0.vertical_error_lines(center, value, bounds, (bar_width * 0.28).clamp(2.2, 4.2))
+        self.0
+            .vertical_error_lines(center, value, bounds, (bar_width * 0.28).clamp(2.2, 4.2))
     }
 
     fn fit_segments(
@@ -139,11 +166,19 @@ pub(crate) struct StackedBars(carbonplot_core::bars::StackedBars);
 impl StackedBars {
     #[new]
     fn new(projection: PyRef<'_, CurveProjection>, categories: usize) -> Self {
-        Self(carbonplot_core::bars::StackedBars::new(projection.0.clone(), categories))
+        Self(carbonplot_core::bars::StackedBars::new(
+            projection.0.clone(),
+            categories,
+        ))
     }
 
     fn batch(&mut self, py: Python<'_>, points: Vec<(i64, f64)>) -> Vec<Option<[f64; 4]>> {
-        py.detach(|| points.into_iter().map(|(category, value)| self.0.bar(category, value)).collect())
+        py.detach(|| {
+            points
+                .into_iter()
+                .map(|(category, value)| self.0.bar(category, value))
+                .collect()
+        })
     }
 
     fn positive_totals(&self) -> Vec<f64> {
@@ -153,12 +188,17 @@ impl StackedBars {
 
 impl CurveProjection {
     fn project(&self, points: Vec<[f64; 2]>) -> Vec<[f64; 2]> {
-        points.into_iter().filter_map(|point| self.0.project(point)).collect()
+        points
+            .into_iter()
+            .filter_map(|point| self.0.project(point))
+            .collect()
     }
 }
 
 fn curve_number(value: Bound<'_, PyAny>) -> PyResult<f64> {
-    value.extract().or_else(|_| value.py().get_type::<PyFloat>().call1((&value,))?.extract())
+    value
+        .extract()
+        .or_else(|_| value.py().get_type::<PyFloat>().call1((&value,))?.extract())
 }
 
 #[pyclass(name = "_CarbonPlotCurveLabelInputs")]
@@ -168,16 +208,24 @@ pub(crate) struct CurveLabelInputs {
     packed: Vec<u8>,
 }
 
-fn curve_label_values(points: &Bound<'_, PyAny>, start: usize, length: usize) -> PyResult<Vec<f64>> {
-    let end = start.checked_add(length).ok_or_else(|| {
-        PyValueError::new_err("Invalid CarbonPlot curve label range")
-    })?;
+fn curve_label_values(
+    points: &Bound<'_, PyAny>,
+    start: usize,
+    length: usize,
+) -> PyResult<Vec<f64>> {
+    let end = start
+        .checked_add(length)
+        .ok_or_else(|| PyValueError::new_err("Invalid CarbonPlot curve label range"))?;
     if let Ok(native) = points.cast::<CarbonPlotPoints>() {
         let native = native.get();
-        return points.py().detach(|| native.points.ordinate_values(start..end))
+        return points
+            .py()
+            .detach(|| native.points.ordinate_values(start..end))
             .ok_or_else(|| PyValueError::new_err("Invalid CarbonPlot curve label range"));
     }
-    (start..end).map(|index| curve_number(points.get_item(index)?.get_item("y")?)).collect()
+    (start..end)
+        .map(|index| curve_number(points.get_item(index)?.get_item("y")?))
+        .collect()
 }
 
 #[pymethods]
@@ -199,9 +247,16 @@ impl CurveLabelInputs {
         Ok(PyBytes::new(py, &bytes))
     }
 
-    fn push(&mut self, points: &Bound<'_, PyAny>, start: usize, projected: Vec<[f64; 2]>) -> PyResult<()> {
+    fn push(
+        &mut self,
+        points: &Bound<'_, PyAny>,
+        start: usize,
+        projected: Vec<[f64; 2]>,
+    ) -> PyResult<()> {
         let values = curve_label_values(points, start, projected.len())?;
-        points.py().detach(|| self.inputs.append_to(&mut self.packed, projected, values))?;
+        points
+            .py()
+            .detach(|| self.inputs.append_to(&mut self.packed, projected, values))?;
         Ok(())
     }
 
@@ -228,7 +283,7 @@ impl CurveLabelInputs {
 // Python objects must be read with the GIL. Give the GUI a chance to run
 // during long lists (notably the per-point row identities).
 fn yield_between_batches(py: Python<'_>, index: usize) {
-    if index != 0 && index % PYTHON_SEQUENCE_BATCH == 0 {
+    if index != 0 && index.is_multiple_of(PYTHON_SEQUENCE_BATCH) {
         // An immediate reacquire can starve threads that poll on a timer.
         py.detach(|| std::thread::sleep(std::time::Duration::from_micros(50)));
     }
@@ -247,7 +302,9 @@ impl CarbonPlotPoints {
     }
 
     pub(crate) fn from_xyz_entry(entry: &Value) -> Self {
-        Self { points: carbonplot_core::layout::points::OwnedPoints::from_xyz_entry(entry) }
+        Self {
+            points: carbonplot_core::layout::points::OwnedPoints::from_xyz_entry(entry),
+        }
     }
 
     pub(crate) fn from_xyz_samples(samples: &carbonplot_core::layout::points::XyzSamples) -> Self {
@@ -256,7 +313,9 @@ impl CarbonPlotPoints {
         }
     }
 
-    pub(crate) fn xyz(&self) -> Option<std::sync::Arc<[carbonplot_core::layout::points::IndexedXyz]>> {
+    pub(crate) fn xyz(
+        &self,
+    ) -> Option<std::sync::Arc<[carbonplot_core::layout::points::IndexedXyz]>> {
         self.points.xyz()
     }
 
@@ -383,7 +442,8 @@ fn axis_plan_samples(
             }
             py.detach(|| {
                 result.extend((first..(first + PLAN_BATCH).min(owned.len())).map(|index| {
-                    let (column, [x, y]) = owned.axis_point(index).expect("validated axis point index");
+                    let (column, [x, y]) =
+                        owned.axis_point(index).expect("validated axis point index");
                     serde_json::json!({"x": x, "y": y, "col_index": column})
                 }));
             });
@@ -445,7 +505,9 @@ pub(crate) fn _carbon_plot_linear_axis_inputs<'py>(
                 check_cancelled.call0()?;
                 py.detach(|| {
                     for index in first..(first + BATCH).min(points.len()) {
-                        let (_, [x, y]) = points.axis_point(index).expect("validated axis point index");
+                        let (_, [x, y]) = points
+                            .axis_point(index)
+                            .expect("validated axis point index");
                         extrema.add_point(Some(x), y, [None; 2]);
                     }
                 });
@@ -500,8 +562,15 @@ pub(crate) fn _carbon_plot_axis_plan_points<'py>(
     let py = points.py();
     let result = PyList::empty(py);
     let [x_key, y_key, col_key, low_key, high_key, x_low_key, x_high_key] = [
-        "x", "y", "col_index", "err_low", "err_high", "x_err_low", "x_err_high",
-    ].map(|key| PyString::intern(py, key));
+        "x",
+        "y",
+        "col_index",
+        "err_low",
+        "err_high",
+        "x_err_low",
+        "x_err_high",
+    ]
+    .map(|key| PyString::intern(py, key));
     let none = py.None().into_bound(py);
     if let Ok(native) = points.cast::<CarbonPlotPoints>() {
         let owned = &native.get().points;
@@ -535,11 +604,17 @@ pub(crate) fn _carbon_plot_axis_plan_points<'py>(
                 None => sample.set_item(&col_key, 0)?,
             }
             for key in [&low_key, &high_key] {
-                let value = if vertical { record.get_item(key)? } else { None };
+                let value = if vertical {
+                    record.get_item(key)?
+                } else {
+                    None
+                };
                 sample.set_item(key, value.as_ref().unwrap_or(&none))?;
             }
             if horizontal {
-                if let (Some(low), Some(high)) = (record.get_item(&x_low_key)?, record.get_item(&x_high_key)?) {
+                if let (Some(low), Some(high)) =
+                    (record.get_item(&x_low_key)?, record.get_item(&x_high_key)?)
+                {
                     sample.set_item(&x_low_key, low)?;
                     sample.set_item(&x_high_key, high)?;
                 }
@@ -583,13 +658,9 @@ fn scan_number(value: Option<Bound<'_, PyAny>>) -> PyResult<f64> {
     let Some(value) = value.filter(|item| !item.is_none()) else {
         return Ok(f64::NAN);
     };
-    value.extract().or_else(|_| {
-        value
-            .py()
-            .get_type::<PyFloat>()
-            .call1((value,))?
-            .extract()
-    })
+    value
+        .extract()
+        .or_else(|_| value.py().get_type::<PyFloat>().call1((value,))?.extract())
 }
 
 fn scan_coordinates(points: &Bound<'_, PyAny>) -> PyResult<(Vec<f64>, Vec<f64>)> {
@@ -681,9 +752,11 @@ pub(crate) fn retained_xyz(
         let Ok(entry) = entry.cast::<PyDict>() else {
             return Ok(None);
         };
-        let (Some(x), Some(y), Some(z)) =
-            (entry.get_item("x")?, entry.get_item("y")?, entry.get_item("z")?)
-        else {
+        let (Some(x), Some(y), Some(z)) = (
+            entry.get_item("x")?,
+            entry.get_item("y")?,
+            entry.get_item("z")?,
+        ) else {
             return Ok(None);
         };
         let (Ok(x), Ok(y), Ok(z)) = (
@@ -693,15 +766,21 @@ pub(crate) fn retained_xyz(
         ) else {
             return Ok(None);
         };
-        if !x.is_aligned() || !y.is_aligned() || !z.is_aligned()
-            || x.len() != y.len() || x.len() != z.len()
+        if !x.is_aligned()
+            || !y.is_aligned()
+            || !z.is_aligned()
+            || x.len() != y.len()
+            || x.len() != z.len()
         {
             return Ok(None);
         }
         let (x, y, z) = (x.as_array(), y.as_array(), z.as_array());
         // Keep the NumPy borrows attached. The scene only receives owned Rust data.
         sources.push(XyzSamples::from_rows(
-            x.iter().zip(y.iter()).zip(z.iter()).map(|((&x, &y), &z)| Some([x, y, z])),
+            x.iter()
+                .zip(y.iter())
+                .zip(z.iter())
+                .map(|((&x, &y), &z)| Some([x, y, z])),
         ));
         let metadata = entry.copy()?;
         for key in ["x", "y", "z"] {
@@ -936,7 +1015,10 @@ fn convert(
                 check.call0()?;
             }
             value.py().detach(|| {
-                output.extend((first..(first + PLAN_BATCH).min(owned.len())).filter_map(|index| owned.get(index)));
+                output.extend(
+                    (first..(first + PLAN_BATCH).min(owned.len()))
+                        .filter_map(|index| owned.get(index)),
+                );
             });
         }
         return Ok(Value::Array(output));
@@ -948,7 +1030,8 @@ fn convert(
                 .try_iter()?
                 .enumerate()
                 .map(|(index, item)| {
-                    if let Some(check) = check.filter(|_| long_sequence && index % PLAN_BATCH == 0) {
+                    if let Some(check) = check.filter(|_| long_sequence && index % PLAN_BATCH == 0)
+                    {
                         check.call0()?;
                     } else {
                         yield_between_batches(value.py(), index);

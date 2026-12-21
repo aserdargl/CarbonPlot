@@ -1,6 +1,6 @@
 use carbonplot_core::paint::{
     polyline_dash::dash_runs_unclipped,
-    polyline_outline::{Cap, Join, Stroke, polyline_outline},
+    polyline_outline::{polyline_outline, Cap, Join, Stroke},
 };
 use pyo3::prelude::*;
 use std::ffi::c_void;
@@ -128,13 +128,17 @@ fn prepare_outline(data: &[u8], matrix: [f64; 6]) -> Option<Vec<Record>> {
     if count == 0 || count.checked_mul(20)?.checked_add(12)? != data.len() {
         return None;
     }
-    let mut elements = data[4..data.len() - 8].chunks_exact(20).map(|chunk| {
-        let value = |start| f64::from_be_bytes(chunk[start..start + 8].try_into().unwrap());
-        (
-            u32::from_be_bytes(chunk[..4].try_into().unwrap()),
-            rounded_point(matrix, value(4), value(12)),
-        )
-    });
+    let mut elements = data[4..data.len() - 8]
+        .as_chunks::<20>()
+        .0
+        .iter()
+        .map(|chunk| {
+            let value = |start| f64::from_be_bytes(chunk[start..start + 8].try_into().unwrap());
+            (
+                u32::from_be_bytes(chunk[..4].try_into().unwrap()),
+                rounded_point(matrix, value(4), value(12)),
+            )
+        });
     let mut records = Vec::with_capacity(count);
     while let Some((kind, point)) = elements.next() {
         records.push(match kind {
@@ -166,7 +170,7 @@ fn linear_runs(data: &[u8]) -> Option<Vec<Vec<f64>>> {
         return None;
     }
     let mut runs: Vec<Vec<f64>> = Vec::new();
-    for chunk in data[4..data.len() - 8].chunks_exact(20) {
+    for chunk in data[4..data.len() - 8].as_chunks::<20>().0 {
         let kind = u32::from_be_bytes(chunk[..4].try_into().ok()?);
         match kind {
             0 => runs.push(Vec::new()),

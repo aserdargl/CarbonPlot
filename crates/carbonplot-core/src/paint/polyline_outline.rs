@@ -77,7 +77,11 @@ impl Line {
         let [dx, dy] = self.delta();
         let angle = (-dy).atan2(dx) * (180. / PI);
         let angle = if angle < 0. { angle + 360. } else { angle };
-        if relative_eq(angle, 360.) { 0. } else { angle }
+        if relative_eq(angle, 360.) {
+            0.
+        } else {
+            angle
+        }
     }
 
     fn angle_to(self, other: Self) -> f64 {
@@ -500,7 +504,7 @@ pub fn polyline_outline<'a>(
         if run.len() < 4 || run.len() % 2 != 0 || !run.iter().all(|v| v.is_finite()) {
             return None;
         }
-        let points = run.chunks_exact(2).map(|p| [p[0], p[1]]);
+        let points = run.as_chunks::<2>().0.iter().map(|p| [p[0], p[1]]);
         let Some((tangent, start, closed)) = outline.side(points.clone(), false, force_open) else {
             continue;
         };

@@ -10,7 +10,7 @@ import pytest
 from carbonplot_test_storage import NATIVE_DIR, ROOT, WINDOWS_TEST_OUTPUT, comparison_report
 
 DEFAULT_ORACLE = (
-    WINDOWS_TEST_OUTPUT.parent / "test_assets/carbonplot/oracles/2026-11-14/datenburg_accel.cp314-win_amd64.pyd"
+    WINDOWS_TEST_OUTPUT.parents[1] / "test_files/carbonplot/test_assets/carbonplot/oracles/2026-11-14/datenburg_accel.cp314-win_amd64.pyd"
 )
 ORACLE = Path(os.environ.get("DATENBURG_EXTENSION", DEFAULT_ORACLE))
 

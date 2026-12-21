@@ -4,6 +4,7 @@ mod groups;
 use groups::*;
 mod fits;
 use fits::*;
+pub use fits::{linear_fit, LinearFit};
 mod field;
 use field::*;
 #[cfg(test)]
@@ -85,7 +86,11 @@ fn paired_replicates_compute_horizontal_uncertainty_using_condition_identity() {
             {"name":"Specimen-3", "enabled":false, "points":[{"col_index":0,"x":100.,"y":100.}]}
         ]
     });
-    for (mode, expected) in [("sd_xy", 2_f64.sqrt()), ("se_xy", 1.), ("ci95_xy", student_t_95(1))] {
+    for (mode, expected) in [
+        ("sd_xy", 2_f64.sqrt()),
+        ("se_xy", 1.),
+        ("ci95_xy", student_t_95(1)),
+    ] {
         request["replicate_mode"] = json!(mode);
         let plan = compute_science_plan(&request, &units).unwrap();
         let points = &plan["effective_series"][0]["points"];
@@ -155,7 +160,10 @@ pub fn compute_science_plan(
     let statistic = replicate_mode.strip_suffix("_xy").unwrap_or(replicate_mode);
     let paired_xy = statistic != replicate_mode
         && x_is_numeric
-        && matches!(chart_type, "line" | "line_markers" | "smooth_markers" | "scatter");
+        && matches!(
+            chart_type,
+            "line" | "line_markers" | "smooth_markers" | "scatter"
+        );
     let fit_mode = request["fit_mode"].as_str().unwrap_or("none");
 
     if chart_type == "contour" {
@@ -193,8 +201,14 @@ pub fn compute_science_plan(
         statistic,
         "sd" | "se" | "ci95"
     ) {
-        let (eff_raw, eff_json, eff_y2, summary) =
-            aggregate_replicates(&raw_series, replicate_mode, x_is_numeric, paired_xy, &y2_names, tr);
+        let (eff_raw, eff_json, eff_y2, summary) = aggregate_replicates(
+            &raw_series,
+            replicate_mode,
+            x_is_numeric,
+            paired_xy,
+            &y2_names,
+            tr,
+        );
         (eff_raw, eff_json, eff_y2, summary)
     } else {
         (

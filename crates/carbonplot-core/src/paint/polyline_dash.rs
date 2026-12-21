@@ -59,7 +59,7 @@ pub fn dense_dash(
     let translation = if cosmetic { offset } else { 0. };
     let mut low = [f64::INFINITY; 2];
     let mut high = [f64::NEG_INFINITY; 2];
-    for point in runs.iter().flat_map(|run| run.chunks_exact(2)) {
+    for point in runs.iter().flat_map(|run| run.as_chunks::<2>().0.iter()) {
         for axis in 0..2 {
             low[axis] = low[axis].min(point[axis]);
             high[axis] = high[axis].max(point[axis]);
@@ -153,7 +153,7 @@ fn dash_segments(
         if !run.len().is_multiple_of(2) || !run.iter().all(|v| v.is_finite() && v.abs() <= 1e100) {
             return None;
         }
-        let mut points = run.chunks_exact(2).map(|p| [p[0], p[1]]);
+        let mut points = run.as_chunks::<2>().0.iter().map(|p| [p[0], p[1]]);
         let Some(mut start) = points.next() else {
             continue;
         };
@@ -235,6 +235,11 @@ fn dash_segments(
         }
     }
     // Zero-length dash elements have no stroke.
-    result.retain(|run| run.chunks_exact(2).any(|point| point != &run[..2]));
+    result.retain(|run| {
+        run.as_chunks::<2>()
+            .0
+            .iter()
+            .any(|point| point != &run[..2])
+    });
     Some(result)
 }

@@ -11,8 +11,12 @@ mod tests {
         core.enable_panels(true).unwrap();
         core.add_panel().unwrap();
         let mut state = core.panel_state().unwrap();
-        let ids: Vec<_> = state["panels"].as_array().unwrap().iter()
-            .map(|panel| panel["id"].as_str().unwrap().to_owned()).collect();
+        let ids: Vec<_> = state["panels"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|panel| panel["id"].as_str().unwrap().to_owned())
+            .collect();
         state["active"] = Value::from(ids[0].clone());
         state["panels"][0]["recipe"]["manual_series"] = serde_json::json!([{
             "name": "Signal", "x_sheet": "s", "y_sheet": "s",
@@ -23,7 +27,9 @@ mod tests {
             "target": ids[1], "indices": [0], "source_definitions": [], "target_definitions": [],
             "sheet_cells": {"s": [["1", "10"], ["2", "20"]]}, "lang": "EN",
         });
-        let change = core.workbook_series_change("assign_series", request).unwrap();
+        let change = core
+            .workbook_series_change("assign_series", request)
+            .unwrap();
         assert_eq!(change["invalidated"], serde_json::json!([ids[0], ids[1]]));
         assert_eq!(change["state"]["panels"][2], state["panels"][2]);
         assert_eq!(change["changed"], true);
@@ -35,24 +41,44 @@ mod tests {
         let mut core = LayoutCore::new();
         let mut analyzed = HashMap::new();
         let mut rendered = HashMap::new();
-        assert!(core.workbook_panel_refresh_plan(1, &analyzed, &rendered).unwrap().is_empty());
+        assert!(core
+            .workbook_panel_refresh_plan(1, &analyzed, &rendered)
+            .unwrap()
+            .is_empty());
         core.enable_panels(true).unwrap();
-        let pending = core.workbook_panel_refresh_plan(1, &analyzed, &rendered).unwrap();
+        let pending = core
+            .workbook_panel_refresh_plan(1, &analyzed, &rendered)
+            .unwrap();
         let [(id, Some(signature))] = pending.as_slice() else {
             panic!("one inactive panel should need its first render");
         };
         assert_ne!(id, &core.document.active);
         rendered.insert(id.clone(), (1, signature.clone()));
         assert_eq!(
-            core.workbook_panel_refresh_plan(1, &analyzed, &rendered).unwrap(),
+            core.workbook_panel_refresh_plan(1, &analyzed, &rendered)
+                .unwrap(),
             vec![(id.clone(), None)]
         );
         analyzed.insert(id.clone(), 1);
-        assert!(core.workbook_panel_refresh_plan(1, &analyzed, &rendered).unwrap().is_empty());
-        assert_eq!(core.workbook_panel_refresh_plan(2, &analyzed, &rendered).unwrap(), pending);
-        core.document.panels.iter_mut().find(|panel| &panel.id == id).unwrap().recipe.x_title =
-            "New title".into();
-        let changed = core.workbook_panel_refresh_plan(1, &analyzed, &rendered).unwrap();
+        assert!(core
+            .workbook_panel_refresh_plan(1, &analyzed, &rendered)
+            .unwrap()
+            .is_empty());
+        assert_eq!(
+            core.workbook_panel_refresh_plan(2, &analyzed, &rendered)
+                .unwrap(),
+            pending
+        );
+        core.document
+            .panels
+            .iter_mut()
+            .find(|panel| &panel.id == id)
+            .unwrap()
+            .recipe
+            .x_title = "New title".into();
+        let changed = core
+            .workbook_panel_refresh_plan(1, &analyzed, &rendered)
+            .unwrap();
         assert_eq!(changed[0].0, *id);
         assert_ne!(changed[0].1.as_ref(), Some(signature));
     }
@@ -81,8 +107,14 @@ mod tests {
         request["bounds"] = serde_json::json!([1., 8., 2., 5.]);
         let result = core.navigate_workbook_axis_pools(request.clone()).unwrap();
         assert!(result["bounds"].is_null());
-        assert_eq!(result["state"]["axis_pools"]["x"]["A"]["bounds"], serde_json::json!([1., 8.]));
-        assert_eq!(result["state"]["axis_pools"]["y"]["A"]["bounds"], serde_json::json!([2., 5.]));
+        assert_eq!(
+            result["state"]["axis_pools"]["x"]["A"]["bounds"],
+            serde_json::json!([1., 8.])
+        );
+        assert_eq!(
+            result["state"]["axis_pools"]["y"]["A"]["bounds"],
+            serde_json::json!([2., 5.])
+        );
 
         request["bounds"] = serde_json::Value::Null;
         let result = core.navigate_workbook_axis_pools(request).unwrap();
@@ -137,15 +169,22 @@ mod tests {
                 "binding_keys": ["first", "second"],
             }
         });
-        let updated = core.restore_panel_style(
-            &saved, &recipe, ["Suggested X".into(), "Suggested Y".into()],
-            &["second".into(), "new".into(), "first".into()],
-        ).unwrap();
-        assert_eq!(updated, serde_json::json!({
-            "config": {"x_axis_label": "Suggested X", "y_axis_label": "Saved title",
-                       "grid_visible": false, "grid_major_visible": false, "plot_type": 17},
-            "series": [{"color": "blue"}, {}, {"color": "red"}],
-        }));
+        let updated = core
+            .restore_panel_style(
+                &saved,
+                &recipe,
+                ["Suggested X".into(), "Suggested Y".into()],
+                &["second".into(), "new".into(), "first".into()],
+            )
+            .unwrap();
+        assert_eq!(
+            updated,
+            serde_json::json!({
+                "config": {"x_axis_label": "Suggested X", "y_axis_label": "Saved title",
+                           "grid_visible": false, "grid_major_visible": false, "plot_type": 17},
+                "series": [{"color": "blue"}, {}, {"color": "red"}],
+            })
+        );
     }
 
     #[test]
@@ -164,7 +203,9 @@ mod tests {
                 .unwrap(),
             [third, replacement, serde_json::json!({})]
         );
-        let older = core.plot_edit_styles(&saved[..1], &[], &[], &[], &ids, &palette).unwrap();
+        let older = core
+            .plot_edit_styles(&saved[..1], &[], &[], &[], &ids, &palette)
+            .unwrap();
         assert_eq!(older[0], first);
         assert_eq!(older[1]["color"], "#445566");
         assert_eq!(older[1]["marker"]["shape"], "square");
