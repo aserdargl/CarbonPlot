@@ -1,6 +1,7 @@
 // Preserve source loop/index arithmetic and tuple schema.
 #![allow(clippy::needless_range_loop, clippy::type_complexity)]
 use super::*;
+use crate::numeric::{is_flat, positive_span};
 // Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_science.rs:1451-2289
 // Source file SHA-256: 3ab4066f2e10435f58d1631a4b9c16a4bfa586a62c62ef9602ad379e6d97ddbe
 // ============================================================================
@@ -229,7 +230,7 @@ fn marching_squares_level(
 
     let interp = |v0: f64, v1: f64| -> f64 {
         let dv = v1 - v0;
-        if dv.abs() < 1e-15 {
+        if dv == 0.0 {
             0.5
         } else {
             ((threshold - v0) / dv).clamp(0.0, 1.0)
@@ -356,7 +357,12 @@ pub(super) fn compute_contour_scene(request: &Value, tr: bool) -> Value {
 
     let t_min = if use_log { floor_pos.log10() } else { v_min };
     let t_max = if use_log { v_max.log10() } else { v_max };
-    let t_span = (t_max - t_min).max(1e-12);
+    let flat = is_flat(v_min, v_max);
+    let t_span = if flat {
+        (t_max - t_min).max(1e-12)
+    } else {
+        positive_span(t_max - t_min, 1e-12)
+    };
 
     let levels_count = request["contour_levels"]
         .as_u64()
@@ -391,7 +397,7 @@ pub(super) fn compute_contour_scene(request: &Value, tr: bool) -> Value {
     }
 
     let mut contour_lines = Vec::new();
-    if (v_max - v_min).abs() > 1e-12 {
+    if !flat {
         for k in 1..levels_count {
             let tv = t_min + (k as f64 / levels_count as f64) * t_span;
             let dv = if use_log { 10_f64.powf(tv) } else { tv };
@@ -413,7 +419,7 @@ pub(super) fn compute_contour_scene(request: &Value, tr: bool) -> Value {
                 "level_index": k,
                 "norm": k as f64 / levels_count as f64,
                 "value": dv,
-                "label": format_num(dv),
+                "label": format_scaled(dv, v_min.abs().max(v_max.abs())),
                 "is_major": k % 2 == 0 || levels_count <= 6,
                 "label_anchor": label_anchor,
                 "polylines": polylines,
@@ -501,7 +507,12 @@ pub(super) fn compute_surface_3d_scene(request: &Value, tr: bool) -> Value {
     let floor_pos = if use_log { min_pos * 0.5 } else { 1.0 };
     let t_min = if use_log { floor_pos.log10() } else { v_min };
     let t_max = if use_log { v_max.log10() } else { v_max };
-    let t_span = (t_max - t_min).max(1e-12);
+    let flat = is_flat(v_min, v_max);
+    let t_span = if flat {
+        (t_max - t_min).max(1e-12)
+    } else {
+        positive_span(t_max - t_min, 1e-12)
+    };
 
     let transformed_matrix: Vec<Vec<f64>> = matrix
         .iter()
@@ -545,7 +556,7 @@ pub(super) fn compute_surface_3d_scene(request: &Value, tr: bool) -> Value {
             let u_sample = if reverse_x { 1.0 - u_raw } else { u_raw };
             let wx = -0.5 + u_raw;
             let tv = sample_bicubic_clamped(&transformed_matrix, u_sample, v_sample);
-            let tn = if (v_max - v_min).abs() < 1e-12 {
+            let tn = if flat {
                 0.5
             } else {
                 ((tv - t_min) / t_span).clamp(0.0, 1.0)
@@ -772,7 +783,7 @@ pub(super) fn compute_surface_3d_scene(request: &Value, tr: bool) -> Value {
         z_ticks.push(json!({
             "anchor": p_edge,
             "out": p_out,
-            "label": format_num(dv),
+            "label": format_scaled(dv, v_min.abs().max(v_max.abs())),
         }));
     }
 
@@ -790,7 +801,7 @@ pub(super) fn compute_surface_3d_scene(request: &Value, tr: bool) -> Value {
                 .flatten()
                 .unwrap_or(val);
             let tv = transformed_matrix[orig_r][orig_c];
-            let tn = if (v_max - v_min).abs() < 1e-12 {
+            let tn = if flat {
                 0.5
             } else {
                 ((tv - t_min) / t_span).clamp(0.0, 1.0)

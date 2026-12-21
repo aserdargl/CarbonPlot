@@ -1,6 +1,7 @@
 // Preserve source loop/index arithmetic.
 #![allow(clippy::needless_range_loop)]
 use super::*;
+use crate::numeric::{positive_span, small_unit, tolerance_scale};
 // Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_science.rs:608-1450
 // Source file SHA-256: 3ab4066f2e10435f58d1631a4b9c16a4bfa586a62c62ef9602ad379e6d97ddbe
 // ============================================================================
@@ -55,24 +56,30 @@ fn solve_linear_system<const N: usize>(mut a: [[f64; N]; N], mut b: [f64; N]) ->
     Some(x)
 }
 
+fn magnitude(values: &[f64]) -> f64 {
+    values.iter().fold(0.0_f64, |m, v| m.max(v.abs()))
+}
+
 fn r2_and_rmse(ys: &[f64], preds: &[f64]) -> (f64, f64) {
     let n = ys.len();
     if n == 0 || preds.len() != n {
         return (0.0, 0.0);
     }
+    // The tolerances below are for data near one. Small data is lifted there.
+    let unit = small_unit(magnitude(ys));
     let mean_y = sum_slice(ys) / (n as f64);
     let res_sq: Vec<f64> = ys
         .iter()
         .zip(preds.iter())
         .map(|(&y, &yh)| {
-            let e = y - yh;
+            let e = (y - yh) / unit;
             e * e
         })
         .collect();
     let tot_sq: Vec<f64> = ys
         .iter()
         .map(|&y| {
-            let d = y - mean_y;
+            let d = (y - mean_y) / unit;
             d * d
         })
         .collect();
@@ -85,7 +92,7 @@ fn r2_and_rmse(ys: &[f64], preds: &[f64]) -> (f64, f64) {
     } else {
         0.0
     };
-    let rmse = (sse / (n as f64)).sqrt();
+    let rmse = (sse / (n as f64)).sqrt() * unit;
     (r2, rmse)
 }
 
@@ -96,7 +103,7 @@ fn sample_fit_curve<F: Fn(f64) -> Option<f64>>(
     eval: F,
 ) -> Vec<[f64; 2]> {
     let count = 96usize;
-    if (x_max - x_min).abs() < 1e-12 {
+    if x_min == x_max {
         return eval(x_min).map(|y| vec![[x_min, y]]).unwrap_or_default();
     }
     let mut pts = Vec::with_capacity(count);
@@ -121,7 +128,13 @@ fn sample_fit_curve<F: Fn(f64) -> Option<f64>>(
 fn distinct_x_count(xs: &[f64]) -> usize {
     let mut sorted = xs.to_vec();
     sorted.sort_by(|a, b| a.total_cmp(b));
-    sorted.dedup_by(|a, b| (*a - *b).abs() <= 1e-11 * a.abs().max(b.abs()).max(1.0));
+    // Judge spacing against the sampled span. The distance from the origin
+    // says nothing about whether two samples are distinct.
+    let span = match sorted.as_slice() {
+        [first, .., last] => last - first,
+        _ => 0.0,
+    };
+    sorted.dedup_by(|a, b| (*a - *b).abs() <= 1e-11 * a.abs().max(b.abs()).max(1.0).min(span));
     sorted.len()
 }
 
@@ -137,7 +150,7 @@ pub struct LinearFit {
 pub fn linear_fit(entry: crate::main_plot::SeriesEntry<'_>) -> crate::Result<LinearFit> {
     use crate::error::{Axis, InputCode};
     entry.validate()?;
-    let fit = linear_kernel(entry.x, entry.y, false)
+    let (fit, _) = linear_kernel(entry.x, entry.y, false)
         .map_err(|_| entry.error(InputCode::Singular, Some(Axis::X), None))?;
     if ![fit.slope, fit.intercept, fit.r2, fit.rmse]
         .iter()
@@ -148,54 +161,84 @@ pub fn linear_fit(entry: crate::main_plot::SeriesEntry<'_>) -> crate::Result<Lin
     Ok(fit)
 }
 
-fn linear_kernel(xs: &[f64], ys: &[f64], tr: bool) -> Result<LinearFit, String> {
-    if distinct_x_count(xs) < 2 {
+fn linear_kernel(
+    xs: &[f64],
+    ys: &[f64],
+    tr: bool,
+) -> Result<(LinearFit, impl Fn(f64) -> f64), String> {
+    // Work in translated coordinates. Power-of-two scaling preserves low bits
+    // and prevents squaring a very small (or very large) span directly.
+    let axis = |values: &[f64]| {
+        let mut origin = values[0];
+        let mut span = values
+            .iter()
+            .fold(0.0_f64, |m, v| m.max((v - origin).abs()));
+        if !span.is_finite() {
+            origin = 0.0;
+            span = values.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
+        }
+        let scale = f64::from_bits(span.to_bits() & f64::INFINITY.to_bits()).max(f64::MIN_POSITIVE);
+        (origin, if span == 0.0 { 1.0 } else { scale })
+    };
+    if xs.len() < 2 || xs.iter().all(|&x| x == xs[0]) {
         return Err(if tr {
             "doğrusal uydurma için en az 2 farklı X noktası gerekir".into()
         } else {
             "linear fit requires at least 2 distinct X points".into()
         });
     }
+    let (ox, sx) = axis(xs);
+    let (oy, sy) = axis(ys);
     let n = xs.len() as f64;
-    let mx = sum_slice(xs) / n;
-    let my = sum_slice(ys) / n;
-    let num_terms: Vec<f64> = xs
-        .iter()
-        .zip(ys.iter())
-        .map(|(&x, &y)| (x - mx) * (y - my))
-        .collect();
-    let den_terms: Vec<f64> = xs.iter().map(|&x| (x - mx) * (x - mx)).collect();
-    let sxx = sum_slice(&den_terms);
-    if sxx <= 1e-28 {
-        return Err("singular X".into());
-    }
-    let slope = sum_slice(&num_terms) / sxx;
-    let intercept = my - slope * mx;
-    let preds: Vec<f64> = xs.iter().map(|&x| slope * x + intercept).collect();
-    let (r2, rmse) = r2_and_rmse(ys, &preds);
-    Ok(LinearFit {
-        slope,
-        intercept,
-        r2,
-        rmse,
-    })
+    let x = || xs.iter().map(|v| (v - ox) / sx);
+    let y = || ys.iter().map(|v| (v - oy) / sy);
+    let mx = compensated(x()) / n;
+    let my = compensated(y()) / n;
+    let xx = || x().map(|v| v - mx);
+    let yy = || y().map(|v| v - my);
+    let beta = compensated(xx().zip(yy()).map(|(a, b)| a * b)) / compensated(xx().map(|a| a * a));
+    let slope = if beta == 0.0 { 0.0 } else { beta * (sy / sx) };
+    let intercept = (-slope).mul_add(ox, oy) + (-beta).mul_add(mx, my) * sy;
+    let sse = compensated(xx().zip(yy()).map(|(a, b)| beta.mul_add(a, -b).powi(2)));
+    let sst = compensated(yy().map(|b| b * b));
+    let r2 = if sst == 0.0 {
+        1.0
+    } else {
+        (1.0 - sse / sst).clamp(0.0, 1.0)
+    };
+    let rmse = (sse / n).sqrt() * sy;
+    let predict = move |v: f64| beta.mul_add((v - ox) / sx - mx, my).mul_add(sy, oy);
+    Ok((
+        LinearFit {
+            slope,
+            intercept,
+            r2,
+            rmse,
+        },
+        predict,
+    ))
 }
 
 fn fit_linear_series(xs: &[f64], ys: &[f64], log_x: bool, tr: bool) -> Result<Value, String> {
-    let LinearFit {
-        slope,
-        intercept,
-        r2,
-        rmse,
-    } = linear_kernel(xs, ys, tr)?;
+    let (
+        LinearFit {
+            slope,
+            intercept,
+            r2,
+            rmse,
+        },
+        predict,
+    ) = linear_kernel(xs, ys, tr)?;
     let x_min = xs.iter().copied().fold(f64::INFINITY, f64::min);
     let x_max = xs.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-    let points = sample_fit_curve(x_min, x_max, log_x, |x| Some(slope * x + intercept));
+    let points = sample_fit_curve(x_min, x_max, log_x, |x| Some(predict(x)));
 
-    let eq = if intercept.abs() < 1e-12 {
-        format!("y = {}·x", format_num(slope))
+    let y_scale = magnitude(ys);
+    let slope_text = format_scaled(slope, y_scale / (x_max - x_min));
+    let eq = if intercept.abs() < 1e-12 * tolerance_scale(y_scale) {
+        format!("y = {slope_text}·x")
     } else {
-        format!("y = {}·x{}", format_num(slope), signed_term(intercept, ""))
+        format!("y = {slope_text}·x{}", signed_term(intercept, y_scale, ""))
     };
     Ok(json!({
         "model": "linear",
@@ -217,11 +260,10 @@ fn fit_poly2_series(xs: &[f64], ys: &[f64], log_x: bool, tr: bool) -> Result<Val
     }
     let n = xs.len() as f64;
     let mx = sum_slice(xs) / n;
-    let span = xs
-        .iter()
-        .map(|&x| (x - mx).abs())
-        .fold(0.0_f64, f64::max)
-        .max(1e-9);
+    let span = positive_span(
+        xs.iter().map(|&x| (x - mx).abs()).fold(0.0_f64, f64::max),
+        1e-9,
+    );
 
     let mut ata = [[0.0; 3]; 3];
     let mut atb = [0.0; 3];
@@ -254,11 +296,12 @@ fn fit_poly2_series(xs: &[f64], ys: &[f64], log_x: bool, tr: bool) -> Result<Val
     let x_min = xs.iter().copied().fold(f64::INFINITY, f64::min);
     let x_max = xs.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     let points = sample_fit_curve(x_min, x_max, log_x, |x| Some(eval(x)));
+    let y_scale = magnitude(ys);
     let eq = format!(
         "y = {}·x²{}{}",
-        format_num(a),
-        signed_term(b, "·x"),
-        signed_term(c, "")
+        format_scaled(a, y_scale * inv_s2),
+        signed_term(b, y_scale * inv_s, "·x"),
+        signed_term(c, y_scale, "")
     );
     Ok(json!({
         "model": "poly2",
@@ -280,11 +323,10 @@ fn fit_poly3_series(xs: &[f64], ys: &[f64], log_x: bool, tr: bool) -> Result<Val
     }
     let n = xs.len() as f64;
     let mx = sum_slice(xs) / n;
-    let span = xs
-        .iter()
-        .map(|&x| (x - mx).abs())
-        .fold(0.0_f64, f64::max)
-        .max(1e-9);
+    let span = positive_span(
+        xs.iter().map(|&x| (x - mx).abs()).fold(0.0_f64, f64::max),
+        1e-9,
+    );
 
     let mut ata = [[0.0; 4]; 4];
     let mut atb = [0.0; 4];
@@ -319,12 +361,13 @@ fn fit_poly3_series(xs: &[f64], ys: &[f64], log_x: bool, tr: bool) -> Result<Val
     let x_min = xs.iter().copied().fold(f64::INFINITY, f64::min);
     let x_max = xs.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     let points = sample_fit_curve(x_min, x_max, log_x, |x| Some(eval(x)));
+    let y_scale = magnitude(ys);
     let eq = format!(
         "y = {}·x³{}{}{}",
-        format_num(a),
-        signed_term(b, "·x²"),
-        signed_term(c, "·x"),
-        signed_term(d, "")
+        format_scaled(a, y_scale * inv_s3),
+        signed_term(b, y_scale * inv_s2, "·x²"),
+        signed_term(c, y_scale * inv_s, "·x"),
+        signed_term(d, y_scale, "")
     );
     Ok(json!({
         "model": "poly3",
@@ -340,6 +383,14 @@ fn fit_poly3_series(xs: &[f64], ys: &[f64], log_x: bool, tr: bool) -> Result<Val
 /// initialized via y^2-weighted log-linear regression on positive points and refined on ALL
 /// finite points (including y = 0!) via damped Levenberg-Marquardt.
 fn solve_exp_normalized(us: &[f64], ys: &[f64]) -> Option<(f64, f64)> {
+    // The weights, damping and pivots are absolute, so solve near one.
+    let unit = small_unit(magnitude(ys));
+    let scaled: Vec<f64> = ys.iter().map(|y| y / unit).collect();
+    let (alpha, beta) = solve_exp_unit(us, &scaled)?;
+    Some((alpha * unit, beta))
+}
+
+fn solve_exp_unit(us: &[f64], ys: &[f64]) -> Option<(f64, f64)> {
     // Weighted log-linear initialization on strictly positive points.
     let pos: Vec<(f64, f64)> = us
         .iter()
@@ -458,7 +509,7 @@ fn fit_exponential_series(xs: &[f64], ys: &[f64], log_x: bool, tr: bool) -> Resu
     }
     let x_min = xs.iter().copied().fold(f64::INFINITY, f64::min);
     let x_max = xs.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-    let span = (x_max - x_min).max(1e-12);
+    let span = positive_span(x_max - x_min, 1e-12);
     let us: Vec<f64> = xs.iter().map(|&x| (x - x_min) / span).collect();
 
     let Some((alpha, beta)) = solve_exp_normalized(&us, ys) else {
@@ -482,8 +533,8 @@ fn fit_exponential_series(xs: &[f64], ys: &[f64], log_x: bool, tr: bool) -> Resu
         (
             format!(
                 "y = {}·e^({sign_b}{}·x)",
-                format_num(a),
-                format_num(b.abs())
+                format_scaled(a, a),
+                format_scaled(b.abs(), 1.0 / span)
             ),
             a,
         )
@@ -492,9 +543,9 @@ fn fit_exponential_series(xs: &[f64], ys: &[f64], log_x: bool, tr: bool) -> Resu
         (
             format!(
                 "y = {}·e^({sign_b}{}·(x−{}))",
-                format_num(alpha),
-                format_num(b.abs()),
-                format_num(x_min)
+                format_scaled(alpha, alpha),
+                format_scaled(b.abs(), 1.0 / span),
+                format_scaled(x_min, x_min)
             ),
             alpha,
         )
@@ -529,7 +580,7 @@ fn fit_power_series(xs: &[f64], ys: &[f64], log_x: bool, tr: bool) -> Result<Val
     let x_min = vx.iter().copied().fold(f64::INFINITY, f64::min);
     let x_max = vx.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     let lx0 = x_min.ln();
-    let lspan = (x_max.ln() - lx0).max(1e-12);
+    let lspan = positive_span(x_max.ln() - lx0, 1e-12);
     let us: Vec<f64> = vx.iter().map(|&x| (x.ln() - lx0) / lspan).collect();
 
     let Some((alpha, beta)) = solve_exp_normalized(&us, &vy) else {
@@ -552,7 +603,11 @@ fn fit_power_series(xs: &[f64], ys: &[f64], log_x: bool, tr: bool) -> Result<Val
     let (r2, rmse) = r2_and_rmse(&vy, &preds);
     let points = sample_fit_curve(x_min, x_max, log_x, eval);
     let sign_b = if b >= 0.0 { "" } else { "−" };
-    let eq = format!("y = {}·x^({sign_b}{})", format_num(a), format_num(b.abs()));
+    let eq = format!(
+        "y = {}·x^({sign_b}{})",
+        format_scaled(a, a),
+        format_num(b.abs())
+    );
 
     Ok(json!({
         "model": "power",
@@ -648,13 +703,13 @@ pub(super) fn fit_arrhenius_series(
     let eq = if ea_kj_mol >= 0.0 {
         format!(
             "y = {}·exp(−{} kJ/mol / RT)",
-            format_num(pre_factor),
+            format_scaled(pre_factor, pre_factor),
             format_num(ea_kj_mol)
         )
     } else {
         format!(
             "y = {}·exp(+{} kJ/mol / RT)",
-            format_num(pre_factor),
+            format_scaled(pre_factor, pre_factor),
             format_num(ea_kj_mol.abs())
         )
     };
@@ -682,6 +737,42 @@ fn fit_boltzmann_series(xs: &[f64], ys: &[f64], log_x: bool, tr: bool) -> Result
             "Boltzmann sigmoid fit requires at least 4 distinct X points".into()
         });
     }
+    let x_min = xs.iter().copied().fold(f64::INFINITY, f64::min);
+    let x_max = xs.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let x_unit = small_unit(x_max - x_min);
+    let y_unit = small_unit(magnitude(ys));
+    let us: Vec<f64> = xs.iter().map(|x| x / x_unit).collect();
+    let vs: Vec<f64> = ys.iter().map(|y| y / y_unit).collect();
+    let [a1, a2, x0, width] = solve_boltzmann_unit(&us, &vs);
+    let [a1, a2, x0, width] = [a1 * y_unit, a2 * y_unit, x0 * x_unit, width * x_unit];
+    let eval = |x: f64| -> Option<f64> {
+        let z = ((x - x0) / width).clamp(-60.0, 60.0);
+        Some(a2 + (a1 - a2) / (1.0 + z.exp()))
+    };
+    let preds: Vec<f64> = xs.iter().filter_map(|&x| eval(x)).collect();
+    let (r2, rmse) = r2_and_rmse(ys, &preds);
+    let points = sample_fit_curve(x_min, x_max, log_x, eval);
+    let y_scale = magnitude(ys);
+    let eq = format!(
+        "y = {}{} / (1 + e^((x{})/{}))",
+        format_scaled(a2, y_scale),
+        signed_term(a1 - a2, y_scale, ""),
+        signed_term(-x0, x_max - x_min, ""),
+        format_scaled(width, x_max - x_min)
+    );
+    Ok(json!({
+        "model": "boltzmann",
+        "equation": eq,
+        "r2": r2,
+        "rmse": rmse,
+        "params": {"A1": a1, "A2": a2, "x0": x0, "dx": width},
+        "points": points,
+    }))
+}
+
+/// The step limits, damping and pivots are absolute, so both columns arrive
+/// scaled to a span and magnitude of at least one half.
+fn solve_boltzmann_unit(xs: &[f64], ys: &[f64]) -> [f64; 4] {
     let mut pairs: Vec<(f64, f64)> = xs.iter().copied().zip(ys.iter().copied()).collect();
     pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
 
@@ -714,8 +805,8 @@ fn fit_boltzmann_series(xs: &[f64], ys: &[f64], log_x: bool, tr: bool) -> Result
         a1 = y_hi;
         a2 = y_lo;
     }
-    let mut x0 = x0_init;
-    let mut width = (span / 6.0).max(1e-6);
+    let x0 = x0_init;
+    let width = (span / 6.0).max(1e-6);
 
     let sse_at = |p: [f64; 4]| -> f64 {
         let [p_a1, p_a2, p_x0, p_dx] = p;
@@ -798,29 +889,7 @@ fn fit_boltzmann_series(xs: &[f64], ys: &[f64], log_x: bool, tr: bool) -> Result
         }
     }
 
-    [a1, a2, x0, width] = cur_p;
-    let eval = |x: f64| -> Option<f64> {
-        let z = ((x - x0) / width).clamp(-60.0, 60.0);
-        Some(a2 + (a1 - a2) / (1.0 + z.exp()))
-    };
-    let preds: Vec<f64> = xs.iter().filter_map(|&x| eval(x)).collect();
-    let (r2, rmse) = r2_and_rmse(ys, &preds);
-    let points = sample_fit_curve(x_min, x_max, log_x, eval);
-    let eq = format!(
-        "y = {}{} / (1 + e^((x{})/{}))",
-        format_num(a2),
-        signed_term(a1 - a2, ""),
-        signed_term(-x0, ""),
-        format_num(width)
-    );
-    Ok(json!({
-        "model": "boltzmann",
-        "equation": eq,
-        "r2": r2,
-        "rmse": rmse,
-        "params": {"A1": a1, "A2": a2, "x0": x0, "dx": width},
-        "points": points,
-    }))
+    cur_p
 }
 
 pub(super) fn compute_series_fits(

@@ -1,4 +1,5 @@
 use super::*;
+use crate::numeric::tolerance_scale;
 pub(super) fn nice_step(span: f64, target_count: usize) -> (f64, u32) {
     let span = if span.is_finite() && span > 0.0 {
         span
@@ -25,7 +26,7 @@ pub fn nice_ticks_with_step(lo: f64, hi: f64, target_count: usize) -> (Vec<f64>,
     if !lo.is_finite() || !hi.is_finite() {
         return (vec![0.0, 1.0], 1.0, 5);
     }
-    if (hi - lo).abs() < 1e-12 {
+    if is_flat(lo, hi) {
         return (vec![lo], 1.0, 5);
     }
     let (a, b) = if lo < hi { (lo, hi) } else { (hi, lo) };
@@ -51,11 +52,17 @@ pub fn nice_ticks_with_step(lo: f64, hi: f64, target_count: usize) -> (Vec<f64>,
 }
 
 pub(super) fn format_number(val: f64) -> String {
+    format_tick(val, 1.0)
+}
+
+/// Format a tick against its axis span, so a femto-scale axis keeps its labels
+/// while rounding noise around zero still prints as zero.
+pub(super) fn format_tick(val: f64, span: f64) -> String {
     if !val.is_finite() {
         return "—".into();
     }
     let abs_v = val.abs();
-    if abs_v == 0.0 || abs_v < 1e-13 {
+    if abs_v == 0.0 || abs_v < 1e-13 * tolerance_scale(span) {
         return "0".into();
     }
     if abs_v >= 1_000_000.0 || abs_v < 1e-3 {
@@ -110,7 +117,7 @@ pub(super) fn format_log_decade(exp: i32, coeff: u32, use_superscript: bool) -> 
         }
     } else {
         let value = (coeff as f64) * 10_f64.powi(exp);
-        format_number(value)
+        format_tick(value, value)
     }
 }
 
@@ -176,7 +183,7 @@ pub(super) fn build_log_ticks(
                     let label = if mult == 1 {
                         format_log_decade(exp, 1, use_superscript)
                     } else if (-2..=4).contains(&exp) {
-                        format_number(val)
+                        format_tick(val, val)
                     } else {
                         format_log_decade(exp, mult, use_superscript)
                     };
@@ -201,7 +208,7 @@ pub(super) fn build_linear_ticks(
     reverse: bool,
     include_minor: bool,
 ) -> (Vec<Value>, Vec<f64>) {
-    let span = (hi - lo).max(1e-12);
+    let span = positive_span(hi - lo, 1e-12);
     let (raw_ticks, step, sub_divs) = nice_ticks_with_step(lo, hi, target_count);
     let norm_of = |v: f64| -> f64 {
         let u = (v - lo) / span;
@@ -219,7 +226,7 @@ pub(super) fn build_linear_ticks(
                 "value": t,
                 "coord": t,
                 "norm": norm_of(t).clamp(0.0, 1.0),
-                "label": format_number(t),
+                "label": format_tick(t, span),
             }));
         }
     }
@@ -232,7 +239,7 @@ pub(super) fn build_linear_ticks(
                 "value": t,
                 "coord": t,
                 "norm": n,
-                "label": format_number(t),
+                "label": format_tick(t, span),
             }));
         }
     }
@@ -293,7 +300,7 @@ pub(super) fn cartesian_automatic_ticks(mut lo: f64, mut hi: f64, target_count: 
     if !lo.is_finite() || !hi.is_finite() {
         return vec![0., 1.];
     }
-    if hi <= lo + 1e-12 {
+    if hi <= lo || is_flat(lo, hi) {
         let delta = 1.0_f64.max(lo.abs() * 0.1);
         lo -= delta;
         hi += delta;
@@ -311,7 +318,7 @@ pub(super) fn cartesian_automatic_ticks(mut lo: f64, mut hi: f64, target_count: 
     if !step.is_finite() || step <= 0. {
         return vec![lo, hi];
     }
-    let mut value = ((lo - 1e-12) / step).ceil() * step;
+    let mut value = ((lo - (step * 1e-9).min(1e-12)) / step).ceil() * step;
     let mut ticks = Vec::new();
     while value <= hi + step * 1e-6 && ticks.len() < 64 {
         ticks.push(if value.abs() < step * 1e-9 { 0. } else { value });

@@ -94,7 +94,7 @@ fn pchip_eval(xs: &[f64], ys: &[f64], sample_count: usize) -> Vec<[f64; 2]> {
         .filter(|(x, y)| x.is_finite() && y.is_finite())
         .collect();
     pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
-    pairs.dedup_by(|a, b| (a.0 - b.0).abs() < 1e-12);
+    pairs.dedup_by(|a, b| crate::numeric::is_flat(a.0, b.0));
     let m = pairs.len();
     if m < 2 {
         return pairs.into_iter().map(|(x, y)| [x, y]).collect();
@@ -106,7 +106,7 @@ fn pchip_eval(xs: &[f64], ys: &[f64], sample_count: usize) -> Vec<[f64; 2]> {
     let mut h = Vec::with_capacity(m - 1);
     let mut delta = Vec::with_capacity(m - 1);
     for i in 0..m - 1 {
-        let hi = (pairs[i + 1].0 - pairs[i].0).max(1e-12);
+        let hi = crate::numeric::positive_span(pairs[i + 1].0 - pairs[i].0, 1e-12);
         h.push(hi);
         delta.push((pairs[i + 1].1 - pairs[i].1) / hi);
     }
@@ -157,6 +157,22 @@ fn pchip_eval(xs: &[f64], ys: &[f64], sample_count: usize) -> Vec<[f64; 2]> {
         out.push([xq, yq]);
     }
     out
+}
+
+#[cfg(test)]
+#[test]
+fn band_interpolation_keeps_narrow_x() {
+    let (x, y) = ([1., 2., 4., 7.], [2., 8., 4., 6.]);
+    let expected = pchip_eval(&x, &y, 56);
+    for scale in [1e-9, 1e-13, 1e-30] {
+        let actual = pchip_eval(&x.map(|v| v * scale), &y, 56);
+        assert_eq!(actual.len(), 56);
+        for (a, b) in actual.iter().zip(&expected) {
+            assert!((a[1] - b[1]).abs() < 1e-9, "{scale:e}");
+        }
+    }
+    // Rounding twins still merge into one sample.
+    assert_eq!(pchip_eval(&[0.3, 0.1 + 0.2], &[1., 2.], 56).len(), 1);
 }
 
 #[derive(Clone, Debug)]

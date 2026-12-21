@@ -8,6 +8,7 @@ use super::{
 };
 use carbonplot_core::{
     axes::main_grid_ticks,
+    main_plot::SeriesGeometry,
     paint::{
         hairline::RasterImage,
         mapped,
@@ -96,6 +97,7 @@ struct RetainedSeries<'a> {
     ordered: bool,
     has_samples: bool,
     marker_path: Option<Path>,
+    geometry: SeriesGeometry,
 }
 
 /// A linear XY chart with one coordinate system for all retained series.
@@ -127,10 +129,18 @@ impl<'a> Chart<'a> {
             legend: (!e.name.is_empty()).then(|| e.name.to_owned()),
             color: options.color,
             line_width: options.line_width,
-            show_line: config.kind != PlotKind::Scatter,
-            marker: (config.kind != PlotKind::Line).then(|| options.marker.unwrap_or_default()),
+            show_line: matches!(config.kind, PlotKind::Line | PlotKind::LineMarkers),
+            marker: matches!(
+                config.kind,
+                PlotKind::Scatter | PlotKind::LineMarkers | PlotKind::ScatterFit
+            )
+            .then(|| options.marker.unwrap_or_default()),
         });
-        Self::from_series(series, font, &settings)
+        let mut chart = Self::from_series(series, font, &settings)?;
+        for (i, series) in chart.series.iter_mut().enumerate() {
+            series.geometry = plot.geometry(i).clone();
+        }
+        Ok(chart)
     }
 
     pub fn new(
@@ -193,6 +203,7 @@ impl<'a> Chart<'a> {
                 ordered,
                 has_samples: bounds.is_some(),
                 marker_path,
+                geometry: SeriesGeometry::Samples,
             });
         }
         let mut auto = auto.ok_or("Chart needs at least one finite XY sample")?;
@@ -506,10 +517,32 @@ impl<'a> Chart<'a> {
         }
 
         for series in self.series.iter().filter(|series| series.has_samples) {
-            if series.data.show_line {
+            let line = match &series.geometry {
+                SeriesGeometry::Bar { width } => {
+                    for (&x, &y) in series.data.x.iter().zip(series.data.y) {
+                        let [left, zero] = position(x - width / 2., 0.);
+                        let [right, top] = position(x + width / 2., y);
+                        if let Some(rect) = Rect::from_ltrb(
+                            (left as f32).max(plot.left()),
+                            (top.min(zero) as f32).max(plot.top()),
+                            (right as f32).min(plot.right()),
+                            (top.max(zero) as f32).min(plot.bottom()),
+                        ) {
+                            target.bar(rect, series.data.color, scale, options.antialias);
+                        }
+                    }
+                    None
+                }
+                SeriesGeometry::Fit { x, y } if x.len() >= 2 => {
+                    Some((x.as_slice(), y.as_slice(), true))
+                }
+                _ if series.data.show_line => Some((series.data.x, series.data.y, series.ordered)),
+                _ => None,
+            };
+            if let Some((xs, ys, ordered)) = line {
                 target.data_line(
-                    series.data.x,
-                    series.data.y,
+                    xs,
+                    ys,
                     LineView {
                         domain,
                         plot: geometry,
@@ -524,7 +557,7 @@ impl<'a> Chart<'a> {
                         miter_limit: 2.0,
                         antialias: u8::from(options.antialias),
                     },
-                    series.ordered,
+                    ordered,
                     f64::from(scale),
                 )?;
             }
@@ -688,7 +721,12 @@ impl<'a> Chart<'a> {
             let row_top = y + 4.0 + index as f32 * row;
             let center = row_top + row * 0.5;
             let color = series.data.color;
-            if series.data.show_line {
+            if matches!(series.geometry, SeriesGeometry::Bar { .. }) {
+                if let Some(rect) = Rect::from_xywh(x + 6., center - 3., LEGEND_SAMPLE_LENGTH, 6.) {
+                    target.bar(rect, color, scale as f32, true);
+                }
+            } else if series.data.show_line || matches!(series.geometry, SeriesGeometry::Fit { .. })
+            {
                 match target {
                     FrameTarget::Raster(image) => {
                         let [w, h] = [image.width() as i32, image.height() as i32];
@@ -764,6 +802,21 @@ enum FrameTarget {
 }
 
 impl FrameTarget {
+    fn bar(&mut self, rect: Rect, [r, g, b, a]: [u8; 4], scale: f32, antialias: bool) {
+        let alpha = (f32::from(a) * 0.8).round() as u8;
+        match self {
+            Self::Raster(image) => {
+                let mut brush = tiny_skia::Paint {
+                    anti_alias: antialias,
+                    ..Default::default()
+                };
+                brush.set_color_rgba8(r, g, b, alpha);
+                image.fill_rect(rect, &brush, Transform::from_scale(scale, scale), None);
+            }
+            Self::Vector(page) => page.fill(PathBuilder::from_rect(rect), [r, g, b, alpha]),
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn markers(
         &mut self,

@@ -10,10 +10,10 @@
 
 ## Bir Rust projesine ekleme
 
-Güncel kararlı Rust sürümünü kullanın. Çekirdek kütüphane Python, Qt veya Datenburg kurulumu gerektirmez. GitHub üzerinden dağıtılan 0.1.0 sürümünü ve örnekte kullanılan JSON yardımcısını Cargo projenize ekleyin.
+Güncel kararlı Rust sürümünü kullanın. Çekirdek kütüphane Python, Qt veya Datenburg kurulumu gerektirmez. GitHub üzerinden dağıtılan 0.2.0 sürümünü ve örnekte kullanılan JSON yardımcısını Cargo projenize ekleyin.
 
 ```sh
-cargo add carbonplot-core --git https://github.com/aserdargl/CarbonPlot --tag v0.1.0
+cargo add carbonplot-core --git https://github.com/aserdargl/CarbonPlot --tag v0.2.0
 cargo add serde_json
 ```
 
@@ -43,7 +43,7 @@ JSON çıktısında `supported` değeri `true` olur. Kartezyen grafik geometrisi
 
 ## Geliştirme sürümünde tip güvenli XY verisi
 
-Depo kökünde `cargo run --locked -p carbonplot-core --example science` komutunu çalıştırın. [Örnek](crates/carbonplot-core/examples/science.rs), sonlu X ve Y değerlerini `&[f64]` olarak alır. `Chart::from_plot` veriyi doğrudan çizer. Nokta ayrıntılarını JSON olarak almak için `PlotRequest::snapshot` kullanın. Bu API’ler yukarıdaki etiketten sonra eklendi.
+Depo kökünde `cargo run --locked -p carbonplot-core --example science` komutunu çalıştırın. [Örnek](crates/carbonplot-core/examples/science.rs), sonlu X ve Y değerlerini `&[f64]` olarak alır. `Chart::from_plot` veriyi doğrudan çizer. Nokta ayrıntılarını JSON olarak almak için `PlotRequest::snapshot` kullanın. 0.2.0 sürümünde bu API ile `PlotKind::Bar` ve `PlotKind::ScatterFit` kullanılabilir. Yukarıdaki 0.1.0 etiketi bu API’leri içermez.
 
 İsteğe bağlı birim kataloğu ve NumPy desteği [mimari belgesinde](ARCHITECTURE.md), örnek ve test komutları [katkı rehberinde](CONTRIBUTING.md) yer alır.
 

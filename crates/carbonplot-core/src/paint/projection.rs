@@ -70,7 +70,7 @@ fn axes(domain: [f64; 4], plot: [f64; 4]) -> [Axis; 2] {
         let length = plot[2 + index];
         Axis {
             low,
-            span: if span < 1e-12 { 1e-12 } else { span },
+            span: crate::numeric::positive_span(span, 1e-12),
             length,
             origin: if index == 0 {
                 plot[0]

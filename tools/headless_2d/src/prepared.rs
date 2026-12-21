@@ -141,10 +141,29 @@ mod tests {
                 y: &[1., 2.],
             }],
         };
-        let result = request.prepare().unwrap();
-        let chart = Chart::from_plot(&result, &font, &ChartOptions::default()).unwrap();
-        assert_eq!(chart.domain(None), result.bounds);
-        chart.render(None).unwrap();
+        let mut frames = Vec::new();
+        for kind in [
+            PlotKind::Line,
+            PlotKind::Bar,
+            PlotKind::ScatterFit,
+            PlotKind::Scatter,
+        ] {
+            let request = PlotRequest {
+                config: PlotConfig {
+                    kind,
+                    ..request.config
+                },
+                ..request
+            };
+            let result = request.prepare().unwrap();
+            let chart = Chart::from_plot(&result, &font, &ChartOptions::default()).unwrap();
+            assert_eq!(chart.domain(None), result.bounds);
+            let image = chart.render(None).unwrap();
+            assert!(frames
+                .iter()
+                .all(|old: &Vec<u8>| old.as_slice() != image.data()));
+            frames.push(image.take());
+        }
     }
 
     #[test]

@@ -107,11 +107,17 @@ fn paired_replicates_compute_horizontal_uncertainty_using_condition_identity() {
 }
 
 fn format_num(val: f64) -> String {
+    format_scaled(val, 1.0)
+}
+
+/// `scale` is the magnitude the value is read against. Anything far below it
+/// is rounding noise and prints as zero.
+fn format_scaled(val: f64, scale: f64) -> String {
     if !val.is_finite() {
         return "—".into();
     }
     let abs_v = val.abs();
-    if abs_v == 0.0 || abs_v < 1e-13 {
+    if abs_v == 0.0 || abs_v < 1e-13 * crate::numeric::tolerance_scale(scale) {
         return "0".into();
     }
     if abs_v >= 100_000.0 || abs_v < 1e-3 {
@@ -134,9 +140,9 @@ fn format_num(val: f64) -> String {
     s.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
-fn signed_term(val: f64, suffix: &str) -> String {
+fn signed_term(val: f64, scale: f64, suffix: &str) -> String {
     let sign = if val >= 0.0 { "+" } else { "−" };
-    format!(" {sign} {}{suffix}", format_num(val.abs()))
+    format!(" {sign} {}{suffix}", format_scaled(val.abs(), scale))
 }
 
 // ============================================================================

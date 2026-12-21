@@ -18,8 +18,8 @@ pub(super) fn rasterize(x: &[f64], y: &[f64], view: LineView) -> Result<Vec<u8>,
     };
     let [min_x, max_x, min_y, max_y] = view.domain;
     let [plot_x, plot_y, plot_width, plot_height] = view.plot;
-    let x_scale = plot_width / (max_x - min_x).max(1e-12);
-    let y_scale = plot_height / (max_y - min_y).max(1e-12);
+    let x_scale = plot_width / carbonplot_core::numeric::positive_span(max_x - min_x, 1e-12);
+    let y_scale = plot_height / carbonplot_core::numeric::positive_span(max_y - min_y, 1e-12);
     let mut previous = None;
     let mut segment_start = None;
     let mut first_segment = true;

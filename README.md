@@ -10,10 +10,10 @@ The blue and orange curves start at the same displacement. After two seconds, th
 
 ## Use the library in a Rust project
 
-Start with a current stable Rust toolchain. The core runs without Python, Qt or a Datenburg installation. Version 0.1.0 is distributed through GitHub. In a Cargo project, add the tagged dependency and the JSON helper used in this example.
+Start with a current stable Rust toolchain. The core runs without Python, Qt or a Datenburg installation. Version 0.2.0 is distributed through GitHub. In a Cargo project, add the tagged dependency and the JSON helper used in this example.
 
 ```sh
-cargo add carbonplot-core --git https://github.com/aserdargl/CarbonPlot --tag v0.1.0
+cargo add carbonplot-core --git https://github.com/aserdargl/CarbonPlot --tag v0.2.0
 cargo add serde_json
 ```
 
@@ -43,7 +43,7 @@ The printed JSON has `supported: true`. Look at `result.main_scene` for the Cart
 
 ## Borrow numeric columns in the development checkout
 
-Run `cargo run --locked -p carbonplot-core --example science`. The [typed example](crates/carbonplot-core/examples/science.rs) borrows finite X and Y slices for plotting and linear regression. Use `Chart::from_plot` in the renderer to draw the prepared data directly. Use `PlotRequest::snapshot` when you need JSON inspection records. These APIs are newer than the tagged example above.
+Run `cargo run --locked -p carbonplot-core --example science`. The [typed example](crates/carbonplot-core/examples/science.rs) borrows finite X and Y slices for plotting and linear regression. Use `Chart::from_plot` in the renderer to draw the prepared data directly. Use `PlotRequest::snapshot` when you need JSON inspection records. Version 0.2.0 adds `PlotKind::Bar` and `PlotKind::ScatterFit` to this API. The tagged 0.1.0 example predates the borrowed API.
 
 See [architecture](ARCHITECTURE.md) for the optional unit catalog, NumPy path and migration notes. [Contributing](CONTRIBUTING.md) covers tests and examples.
 

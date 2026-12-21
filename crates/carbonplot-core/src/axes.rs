@@ -8,6 +8,7 @@
 //! - Logarithmic X / Y / Y2 with `2..9` decade minor ticks & `10^n` superscripts
 //! - Reversed X and Y coordinate orientations
 
+use crate::numeric::{is_flat, positive_span};
 use serde_json::{json, Value};
 use std::collections::HashSet;
 
@@ -301,9 +302,9 @@ impl YBreakPlan {
     }
 
     pub fn map_norm(self, y: f64, y_min: f64, y_max: f64) -> f64 {
-        let lower_span = (self.start - y_min).max(1e-12);
-        let break_span = (self.end - self.start).max(1e-12);
-        let upper_span = (y_max - self.end).max(1e-12);
+        let lower_span = positive_span(self.start - y_min, 1e-12);
+        let break_span = positive_span(self.end - self.start, 1e-12);
+        let upper_span = positive_span(y_max - self.end, 1e-12);
         let upper_frac = self.upper_fraction();
         if y <= self.start {
             self.lower_fraction * ((y - y_min) / lower_span)
@@ -339,7 +340,7 @@ fn build_workbook_linear_ticks(
         }
     };
     (major.into_iter().map(|value| json!({
-        "value": value, "coord": value, "norm": norm(value), "label": format_number(value),
+        "value": value, "coord": value, "norm": norm(value), "label": format_tick(value, hi - lo),
     })).collect(), minor.into_iter().map(norm).collect())
 }
 
@@ -399,7 +400,7 @@ fn compute_y_domain(
     } else {
         raw_max
     };
-    if (y_max - y_min).abs() < 1e-12 {
+    if is_flat(y_min, y_max) {
         let delta = y_max.abs().max(1.0) * 0.2;
         if y_min == 0.0 {
             y_max = delta;
@@ -418,14 +419,14 @@ fn compute_y_domain(
 }
 
 fn round_up_clean(val: f64, ref_span: f64) -> f64 {
-    let (step, _) = nice_step(ref_span.max(1e-9), 6);
-    let half = (step * 0.5).max(1e-12);
+    let (step, _) = nice_step(positive_span(ref_span, 1e-9), 6);
+    let half = positive_span(step * 0.5, 1e-12);
     (val / half).ceil() * half
 }
 
 fn round_down_clean(val: f64, ref_span: f64) -> f64 {
-    let (step, _) = nice_step(ref_span.max(1e-9), 6);
-    let half = (step * 0.5).max(1e-12);
+    let (step, _) = nice_step(positive_span(ref_span, 1e-9), 6);
+    let half = positive_span(step * 0.5, 1e-12);
     (val / half).floor() * half
 }
 
@@ -469,7 +470,7 @@ fn detect_auto_y_break(values: &[f64], y_min: f64, y_max: f64) -> Option<(YBreak
     let low_max = inside[split];
     let high_min = inside[split + 1];
     let high_max = *inside.last().unwrap();
-    let lower_span = (low_max - y_min).max(1e-9);
+    let lower_span = positive_span(low_max - y_min, 1e-9);
     let upper_data_span = (high_max - high_min)
         .max(high_max.abs() * 0.06)
         .max(lower_span * 0.25);
@@ -492,7 +493,7 @@ fn detect_auto_y_break(values: &[f64], y_min: f64, y_max: f64) -> Option<(YBreak
 
     // Refine y_max so the upper band has comfortable headroom proportional to the upper segment,
     // rather than 8% of the un-broken span (which can look excessive above a narrow upper band).
-    let refined_upper_span = (high_max - break_end).max(1e-9);
+    let refined_upper_span = positive_span(high_max - break_end, 1e-9);
     let refined_y_max = round_up_clean(high_max + refined_upper_span * 0.22, refined_upper_span)
         .max(high_max + refined_upper_span * 0.12);
 
@@ -537,7 +538,7 @@ fn build_broken_y_ticks(
     let (high_raw, high_step, high_sub) = nice_ticks_with_step(plan.end, y_max, upper_target);
 
     let mut major = Vec::new();
-    let lower_span = (plan.start - y_min).max(1e-12);
+    let lower_span = positive_span(plan.start - y_min, 1e-12);
     for &t in &low_raw {
         // Keep ticks inside [y_min, break_start], leaving a tiny clearance before the slash mark.
         if t >= y_min - lower_span * 1e-4 && t <= plan.start - lower_span * 0.03 {
@@ -546,7 +547,7 @@ fn build_broken_y_ticks(
                 "coord": t,
                 "norm": norm_of(t).clamp(0.0, 1.0),
                 "segment": "lower",
-                "label": format_number(t),
+                "label": format_tick(t, lower_span),
             }));
         }
     }
@@ -556,11 +557,11 @@ fn build_broken_y_ticks(
             "coord": y_min,
             "norm": norm_of(y_min).clamp(0.0, 1.0),
             "segment": "lower",
-            "label": format_number(y_min),
+            "label": format_tick(y_min, lower_span),
         }));
     }
 
-    let upper_span = (y_max - plan.end).max(1e-12);
+    let upper_span = positive_span(y_max - plan.end, 1e-12);
     let mut upper_added = 0usize;
     for &t in &high_raw {
         if t >= plan.end + upper_span * 0.04 && t <= y_max + upper_span * 1e-4 {
@@ -569,7 +570,7 @@ fn build_broken_y_ticks(
                 "coord": t,
                 "norm": norm_of(t).clamp(0.0, 1.0),
                 "segment": "upper",
-                "label": format_number(t),
+                "label": format_tick(t, upper_span),
             }));
             upper_added += 1;
         }
@@ -581,7 +582,7 @@ fn build_broken_y_ticks(
             "coord": mid,
             "norm": norm_of(mid).clamp(0.0, 1.0),
             "segment": "upper",
-            "label": format_number(mid),
+            "label": format_tick(mid, upper_span),
         }));
     }
 
@@ -660,7 +661,7 @@ fn build_top_x_axis(
     } else {
         (raw_x1, raw_x0)
     };
-    let domain_span = (x_domain[1] - x_domain[0]).max(1e-12);
+    let domain_span = positive_span(x_domain[1] - x_domain[0], 1e-12);
 
     let norm_from_phys_x = |x_val: f64| -> Option<f64> {
         if !x_val.is_finite() {
@@ -1063,7 +1064,13 @@ fn compute_axis_plan_impl(
         } else {
             let min_x = xs.iter().copied().fold(f64::INFINITY, f64::min);
             let max_x = xs.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-            if (max_x - min_x).abs() < 1e-12 {
+            // Log coordinates are already ratios, so their tolerance is fixed.
+            let flat = if use_log_x {
+                (max_x - min_x).abs() < 1e-12
+            } else {
+                is_flat(min_x, max_x)
+            };
+            if flat {
                 if use_log_x {
                     [min_x - 0.5, max_x + 0.5]
                 } else {
@@ -1264,7 +1271,7 @@ fn compute_axis_plan_impl(
             build_workbook_linear_ticks(x_domain, reverse_x, minor_ticks, tick_settings, "x")
         }
     } else {
-        let span = (x_domain[1] - x_domain[0]).max(1e-12);
+        let span = positive_span(x_domain[1] - x_domain[0], 1e-12);
         let mut ticks = Vec::new();
         for (idx, cat) in x_categories.iter().enumerate() {
             let pos = idx as f64;

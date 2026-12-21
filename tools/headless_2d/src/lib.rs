@@ -244,7 +244,9 @@ fn valid_view(view: &LineView) -> bool {
 
 fn ordered_range(x: &[f64], view: &LineView) -> std::ops::Range<usize> {
     let margin = (f64::from(view.width) * f64::from(view.miter_limit) * 2.0 + 4.0).max(8.0);
-    let units_per_pixel = (view.domain[1] - view.domain[0]).max(1e-12) / view.plot[2];
+    let units_per_pixel =
+        carbonplot_core::numeric::positive_span(view.domain[1] - view.domain[0], 1e-12)
+            / view.plot[2];
     let left = view.domain[0] + (view.clip[0] - view.plot[0] - margin) * units_per_pixel;
     let right =
         view.domain[0] + (view.clip[0] + view.clip[2] - view.plot[0] + margin) * units_per_pixel;

@@ -4,9 +4,9 @@
 
 The core owns geometry, bounds, statistics and retained state. A host can pass a JSON request to `main_plot::prepare` for complete hit records or keep a `layout::LayoutCore` across interactions. `workbook` manages sheets and bindings. `scene3d` owns topology, projection and rasterization.
 
-For line, scatter and line-with-markers charts, `main_plot::PlotRequest::prepare` validates finite paired slices and returns borrowed series and bounds. The caller retains the arrays for the lifetime of the result. Pass that result to `carbonplot_headless_2d::Chart::from_plot`. Materializing `snapshot()` allocates JSON arrays. Use the legacy API for gaps and richer per-series styles.
+For line, scatter, line-with-markers, bar and scatter-with-fit charts, `main_plot::PlotRequest::prepare` validates finite paired slices and returns borrowed series and bounds. The caller retains the arrays for the lifetime of the result. Pass that result to `carbonplot_headless_2d::Chart::from_plot`. Materializing `snapshot()` allocates JSON arrays. Use the legacy API for gaps and richer per-series styles.
 
-`science::linear_fit` shares the science plan’s regression kernel. It allocates numerical scratch space. Python exposes `CarbonPlotLayout().linear_fit(x, y)` for contiguous one-dimensional NumPy float64 arrays, returning slope, intercept, R² and RMSE in that order. The method holds the Python lock while borrowing both arrays.
+`science::linear_fit` shares the science plan’s regression kernel. It uses compensated sums in translated, scaled coordinates with linear time and constant scratch space. Bar charts retain a width per series and sort a temporary X column only for unordered input. ScatterFit retains a 100-point fit alongside the borrowed samples. Python exposes `CarbonPlotLayout().linear_fit(x, y)` for contiguous one-dimensional NumPy float64 arrays, returning slope, intercept, R² and RMSE in that order. The method holds the Python lock while borrowing both arrays.
 
 ## Units and adapters
 

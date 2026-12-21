@@ -10,6 +10,8 @@ pub enum PlotKind {
     Line,
     Scatter,
     LineMarkers,
+    Bar,
+    ScatterFit,
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -62,11 +64,32 @@ pub struct PlotRequest<'a> {
     pub entries: &'a [SeriesEntry<'a>],
 }
 
+/// Derived geometry only. Sample columns stay borrowed.
+#[derive(Debug, Clone, Default)]
+pub enum SeriesGeometry {
+    #[default]
+    Samples,
+    Bar {
+        width: f64,
+    },
+    Fit {
+        x: Vec<f64>,
+        y: Vec<f64>,
+    },
+}
+
 #[derive(Debug)]
 pub struct PlotResult<'a> {
     pub request: PlotRequest<'a>,
     /// X minimum, X maximum, Y minimum, Y maximum.
     pub bounds: [f64; 4],
+    geometry: Vec<SeriesGeometry>,
+}
+
+impl PlotResult<'_> {
+    pub fn geometry(&self, index: usize) -> &SeriesGeometry {
+        self.geometry.get(index).unwrap_or(&SeriesGeometry::Samples)
+    }
 }
 
 impl<'a> PlotRequest<'a> {
@@ -84,14 +107,57 @@ impl<'a> PlotRequest<'a> {
         for e in self.entries {
             e.validate()?;
         }
+        let mut geometry = Vec::new();
+        for e in self.entries {
+            match self.config.kind {
+                PlotKind::Bar => geometry.push(SeriesGeometry::Bar {
+                    width: super::column_width(e.x.iter().copied()),
+                }),
+                PlotKind::ScatterFit => {
+                    let (x, y) = super::fit(e.x, e.y)
+                        .unwrap_or_default()
+                        .into_iter()
+                        .flatten()
+                        .map(|[x, y]| (x, y))
+                        .unzip();
+                    geometry.push(SeriesGeometry::Fit { x, y });
+                }
+                _ => break,
+            }
+        }
         for (i, axis) in [Axis::X, Axis::Y].into_iter().enumerate() {
             let mut lo = f64::INFINITY;
             let mut hi = f64::NEG_INFINITY;
-            for e in self.entries {
+            for (index, e) in self.entries.iter().enumerate() {
+                let mut a = f64::INFINITY;
+                let mut b = f64::NEG_INFINITY;
                 for &v in if i == 0 { e.x } else { e.y } {
-                    lo = lo.min(v);
-                    hi = hi.max(v);
+                    a = a.min(v);
+                    b = b.max(v);
                 }
+                match geometry.get(index) {
+                    Some(SeriesGeometry::Bar { width }) if i == 0 => {
+                        a -= width / 2.;
+                        b += width / 2.;
+                    }
+                    Some(SeriesGeometry::Bar { .. }) => {
+                        a = a.min(0.);
+                        b = b.max(0.);
+                    }
+                    Some(SeriesGeometry::Fit { y, .. }) if i == 1 => {
+                        for &v in y {
+                            if !v.is_finite() {
+                                return Err(e.error(InputCode::InvalidSpan, Some(axis), None));
+                            }
+                            a = a.min(v);
+                            b = b.max(v);
+                        }
+                    }
+                    _ => {}
+                }
+                lo = lo.min(a);
+                hi = hi.max(b);
+
                 if !(hi - lo).is_finite() {
                     return Err(e.error(InputCode::InvalidSpan, Some(axis), None));
                 }
@@ -105,6 +171,7 @@ impl<'a> PlotRequest<'a> {
         }
         Ok(PlotResult {
             request: self,
+            geometry,
             bounds,
         })
     }
@@ -117,6 +184,8 @@ impl<'a> PlotRequest<'a> {
             PlotKind::Line => 0,
             PlotKind::Scatter => 1,
             PlotKind::LineMarkers => 2,
+            PlotKind::Bar => 3,
+            PlotKind::ScatterFit => 8,
         };
         let entries: Vec<_> = self
             .entries

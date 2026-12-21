@@ -115,13 +115,16 @@ pub struct View {
 
 impl View {
     fn project_x(self, value: f64) -> f64 {
-        ((value - self.domain[0]) / (self.domain[1] - self.domain[0]).max(1e-12)) * self.plot[2]
+        ((value - self.domain[0])
+            / crate::numeric::positive_span(self.domain[1] - self.domain[0], 1e-12))
+            * self.plot[2]
             + self.plot[0]
     }
 
     fn project_y(self, value: f64) -> f64 {
         (self.plot[1] + self.plot[3])
-            - ((value - self.domain[2]) / (self.domain[3] - self.domain[2]).max(1e-12))
+            - ((value - self.domain[2])
+                / crate::numeric::positive_span(self.domain[3] - self.domain[2], 1e-12))
                 * self.plot[3]
     }
 }

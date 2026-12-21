@@ -4,6 +4,7 @@
 #![allow(clippy::collapsible_if)]
 // Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot.rs:3-875
 // Source file SHA-256: c568bc6f3139ab5526a594f1e7abd752ab2e2b648814d2aa5e5fd1b9d977afd2
+use crate::numeric::{is_flat, tolerance_scale};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
@@ -897,7 +898,7 @@ fn monotone_pchip_curve(xs: &[f64], ys: &[f64], num_samples: usize) -> Vec<[f64;
     }
     // Ensure strictly increasing x for PCHIP
     for i in 0..n - 1 {
-        if xs[i + 1] <= xs[i] + 1e-12 {
+        if xs[i + 1] <= xs[i] || is_flat(xs[i], xs[i + 1]) {
             return xs.iter().zip(ys.iter()).map(|(&x, &y)| [x, y]).collect();
         }
     }
@@ -1370,7 +1371,7 @@ fn analyze_matrix(req: AnalyzeRequest) -> AnalyzeResponse {
                 let mut distinct_vals = true;
                 for i in 0..qs.len() {
                     for j in (i + 1)..qs.len() {
-                        if (qs[i].value - qs[j].value).abs() < 1e-12 {
+                        if is_flat(qs[i].value, qs[j].value) {
                             distinct_vals = false;
                         }
                     }
@@ -1408,27 +1409,30 @@ fn analyze_matrix(req: AnalyzeRequest) -> AnalyzeResponse {
         let raw_first = finite_raw.first().copied().unwrap_or(0.0);
         let raw_abs_sum: f64 = finite_raw.iter().map(|v| v.abs()).sum();
         let raw_sum: f64 = finite_raw.iter().sum();
+        // A reference this far below the row itself is rounding noise.
+        let raw_peak = finite_raw.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
+        let negligible = 1e-15 * tolerance_scale(raw_peak);
 
         let mut pts: Vec<PlotPoint> = Vec::new();
         for (c_idx, maybe_raw) in raw_row.iter().enumerate() {
             if let Some(rv) = *maybe_raw {
                 let y = match req.normalization.as_str() {
                     "row_max_pct" => {
-                        if raw_max.abs() > 1e-15 {
+                        if raw_max.abs() > negligible {
                             (rv / raw_max) * 100.0
                         } else {
                             0.0
                         }
                     }
                     "first_pct" => {
-                        if raw_first.abs() > 1e-15 {
+                        if raw_first.abs() > negligible {
                             (rv / raw_first) * 100.0
                         } else {
                             0.0
                         }
                     }
                     "total_share_pct" => {
-                        if raw_abs_sum > 1e-15 {
+                        if raw_abs_sum > negligible {
                             (rv / raw_abs_sum) * 100.0
                         } else {
                             0.0
@@ -1437,7 +1441,7 @@ fn analyze_matrix(req: AnalyzeRequest) -> AnalyzeResponse {
                     _ => rv,
                 };
                 norm_matrix[s_idx][c_idx] = Some(y);
-                let share_pct = if raw_abs_sum > 1e-15 {
+                let share_pct = if raw_abs_sum > negligible {
                     (rv.abs() / raw_abs_sum) * 100.0
                 } else {
                     0.0
@@ -1771,6 +1775,49 @@ mod tests {
         assert_eq!(res.kpi.active_series, 2);
         assert_eq!(res.series[0].name, "300K");
         assert!((res.series[0].max_y.unwrap() - 100.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn normalization_and_smoothing_do_not_depend_on_magnitude() {
+        let analyze = |mode: &str, x: f64, y: f64, row: [f64; 4]| {
+            let mut header = vec!["Sample".to_string()];
+            header.extend([1., 2., 4., 7.].map(|v| format!("{:e}", v * x)));
+            let mut cells = vec!["A".to_string()];
+            cells.extend(row.map(|v| format!("{:e}", v * y)));
+            let request = serde_json::from_value(serde_json::json!({
+                "cells": [header, cells], "orientation": "rows_as_series",
+                "normalization": mode, "smooth_samples": 32
+            }))
+            .unwrap();
+            let mut response = analyze_matrix(request);
+            assert!(response.x_is_numeric, "{mode} {x:e} {y:e}");
+            response.series.remove(0)
+        };
+        let row = [2., 8., 4., 6.];
+        for mode in ["row_max_pct", "first_pct", "total_share_pct"] {
+            let expected = analyze(mode, 1., 1., row);
+            assert!(expected.points[1].y > 30.);
+            for scale in [1e-9, 1e-15, 1e-30] {
+                let actual = analyze(mode, scale, scale, row);
+                assert_eq!(actual.smooth_points.len(), 32, "{mode} {scale:e}");
+                for (a, b) in actual.points.iter().zip(&expected.points) {
+                    assert!((a.y - b.y).abs() < 1e-9, "{mode} {scale:e}");
+                    assert!((a.share_pct - b.share_pct).abs() < 1e-9);
+                }
+                for (a, b) in actual.smooth_points.iter().zip(&expected.smooth_points) {
+                    assert!((a[1] - b[1]).abs() < 1e-9, "{mode} {scale:e}");
+                }
+            }
+        }
+        for scale in [1., 1e-15] {
+            // The first value is noise next to the rest of the row, or zero.
+            for first in [1e-17, 0.] {
+                let noisy = analyze("first_pct", 1., scale, [first, 8., 4., 6.]);
+                assert!(noisy.points.iter().all(|point| point.y == 0.));
+            }
+            let zero = analyze("total_share_pct", 1., scale, [0.; 4]);
+            assert!(zero.points.iter().all(|p| p.y == 0. && p.share_pct == 0.));
+        }
     }
 
     #[test]

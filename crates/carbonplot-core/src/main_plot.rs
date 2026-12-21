@@ -211,36 +211,89 @@ fn histogram(values: &[f64]) -> (Vec<f64>, Vec<usize>) {
     }
     (edges, counts)
 }
+fn column_width(values: impl Iterator<Item = f64> + Clone) -> f64 {
+    // Monotone inputs need no temporary column. Unordered inputs need
+    // neighbouring distinct coordinates in sorted order.
+    let mut gaps = Gaps::default();
+    let mut direction = 0.0_f64;
+    for (a, b) in values.clone().zip(values.clone().skip(1)) {
+        let delta = b - a;
+        if delta == 0.0 {
+            continue;
+        }
+        if direction != 0.0 && direction != delta.signum() {
+            let mut sorted: Vec<_> = values.collect();
+            sorted.sort_unstable_by(f64::total_cmp);
+            gaps = Gaps::default();
+            for p in sorted.windows(2).filter(|p| p[1] > p[0]) {
+                gaps.add(p[1] - p[0]);
+            }
+            break;
+        }
+        direction = delta.signum();
+        gaps.add(delta.abs());
+    }
+    gaps.width()
+}
+
+#[derive(Default)]
+struct Gaps {
+    smallest: f64,
+    total: f64,
+    count: usize,
+}
+
+impl Gaps {
+    fn add(&mut self, gap: f64) {
+        self.smallest = if self.count == 0 {
+            gap
+        } else {
+            self.smallest.min(gap)
+        };
+        self.total += gap;
+        self.count += 1;
+    }
+
+    fn width(&self) -> f64 {
+        if self.count == 0 || !self.smallest.is_finite() {
+            return 0.8;
+        }
+        // The floor keeps bars visible when a few samples nearly coincide.
+        // It must not exceed the typical spacing, or dense bars overlap.
+        let typical = self.total / self.count as f64;
+        (self.smallest * 0.75).max((typical * 0.75).min(0.01))
+    }
+}
+
 fn fit(x: &[f64], y: &[f64]) -> Option<Vec<Option<[f64; 2]>>> {
     if x.len() < 2 {
         return None;
     }
+    let lo = x.iter().copied().fold(f64::INFINITY, f64::min);
+    let hi = x.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    if lo == hi {
+        let avg = mean(y.iter().copied());
+        return Some(vec![Some([lo, avg]), Some([hi, avg])]);
+    }
+    // Keep the exact operation order used by existing Qt path bytes.
+    // Recreate iterators instead of storing four sample-sized columns.
     let (xo, yo) = (x[0], y[0]);
-    let dx: Vec<_> = x.iter().map(|v| v - xo).collect();
-    let dy: Vec<_> = y.iter().map(|v| v - yo).collect();
-    let sx = dx.iter().fold(0_f64, |a, b| a.max(b.abs()));
-    let sy = dy.iter().fold(1_f64, |a, b| a.max(b.abs()));
+    let sx = x.iter().fold(0_f64, |m, v| m.max((v - xo).abs()));
+    let sy = y.iter().fold(1_f64, |m, v| m.max((v - yo).abs()));
     if !sx.is_finite() || !sy.is_finite() {
         return None;
     }
-    let lo = x.iter().copied().fold(f64::INFINITY, f64::min);
-    let hi = x.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-    if sx == 0. {
-        return Some(vec![
-            Some([lo, mean(y.iter().copied())]),
-            Some([hi, mean(y.iter().copied())]),
-        ]);
-    }
-    let xx: Vec<_> = dx.iter().map(|v| v / sx).collect();
-    let yy: Vec<_> = dy.iter().map(|v| v / sy).collect();
-    let (mx, my) = (mean(xx.iter().copied()), mean(yy.iter().copied()));
-    let slope = compensated(xx.iter().zip(&yy).map(|(x, y)| (x - mx) * (y - my)))
-        / compensated(xx.iter().map(|x| (x - mx).powi(2)));
+    let xx = || x.iter().map(|v| (v - xo) / sx);
+    let yy = || y.iter().map(|v| (v - yo) / sy);
+    let (mx, my) = (mean(xx()), mean(yy()));
+    let slope = compensated(xx().zip(yy()).map(|(x, y)| (x - mx) * (y - my)))
+        / compensated(xx().map(|x| (x - mx).powi(2)));
+    let predict = |x: f64| yo + sy * (my + slope * ((x - xo) / sx - mx));
     Some(
         (0..100)
             .map(|i| {
                 let x = crate::numeric::lerp(lo, hi, i as f64 / 99.);
-                Some([x, yo + sy * (my + slope * ((x - xo) / sx - mx))])
+                Some([x, predict(x)])
             })
             .collect(),
     )
@@ -477,19 +530,7 @@ fn prepare_scene(
                 points.clear();
             }
         } else if mode == 3 {
-            let mut sorted: Vec<_> = x.iter().flatten().copied().collect();
-            sorted.sort_by(f64::total_cmp);
-            sorted.dedup();
-            let spacing = sorted
-                .windows(2)
-                .map(|p| p[1] - p[0])
-                .filter(|v| *v > 0.)
-                .fold(f64::INFINITY, f64::min);
-            let width = if spacing.is_finite() {
-                (spacing * 0.75).max(0.01)
-            } else {
-                0.8
-            };
+            let width = column_width(x.iter().flatten().copied());
             for [x, y] in source.iter().flatten() {
                 scene.bar(s, *x, *y, width);
             }
@@ -498,9 +539,8 @@ fn prepare_scene(
                 scene.path(s, source.clone(), "line");
             }
             if mode == 8 {
-                let xy: Vec<_> = source.iter().flatten().copied().collect();
-                let xx: Vec<_> = xy.iter().map(|p| p[0]).collect();
-                let yy: Vec<_> = xy.iter().map(|p| p[1]).collect();
+                let (xx, yy): (Vec<_>, Vec<_>) =
+                    source.iter().flatten().map(|&[x, y]| (x, y)).unzip();
                 if let Some(line) = fit(&xx, &yy) {
                     scene.path(s, line, "fit");
                 }

@@ -58,6 +58,37 @@ pub fn lerp(a: f64, b: f64, t: f64) -> f64 {
     }
 }
 
+/// Magnitudes of one or more keep the established absolute tolerances.
+/// Smaller data shrinks them, so its unit prefix cannot make it look constant.
+pub fn tolerance_scale(magnitude: f64) -> f64 {
+    magnitude.abs().min(1.0)
+}
+
+/// Whether two coordinates differ by rounding noise only.
+pub fn is_flat(lo: f64, hi: f64) -> bool {
+    let tolerance = 1e-12 * tolerance_scale(lo.abs().max(hi.abs()));
+    (hi - lo).abs() < tolerance.max(f64::MIN_POSITIVE)
+}
+
+/// A usable divisor. Only an empty, reversed or subnormal span falls back.
+pub fn positive_span(span: f64, fallback: f64) -> f64 {
+    if span >= f64::MIN_POSITIVE {
+        span
+    } else {
+        fallback
+    }
+}
+
+/// Power of two at or below a magnitude under one, otherwise one.
+/// Dividing by it is exact and keeps squared residuals representable.
+pub fn small_unit(magnitude: f64) -> f64 {
+    if magnitude > 0.0 && magnitude < 1.0 {
+        f64::from_bits(magnitude.to_bits() & f64::INFINITY.to_bits()).max(f64::MIN_POSITIVE)
+    } else {
+        1.0
+    }
+}
+
 // Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/accurate_numeric.rs:286-307
 // Source file SHA-256: 95da3eef1f9afeefc5879860d9184759ca3e253042f83469ca90c32fc51e2812
 // Ported only assertions for the three extracted functions; see PROVENANCE.md.

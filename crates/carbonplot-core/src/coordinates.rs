@@ -85,7 +85,7 @@ impl CurveProjection {
     pub fn screen_x(&self, x: f64) -> f64 {
         let [x_min, x_max, _, _] = self.domain;
         let [left, _, width, _] = self.viewport;
-        let mut u = (x - x_min) / (x_max - x_min).max(1e-12);
+        let mut u = (x - x_min) / crate::numeric::positive_span(x_max - x_min, 1e-12);
         if self.reversed[0] {
             u = 1.0 - u;
         }
@@ -97,14 +97,16 @@ impl CurveProjection {
         let [_, bottom, _, height] = self.viewport;
         let mut v = if let Some([start, end, lower, gap, upper]) = self.y_break {
             if y <= start {
-                lower * ((y - y_min) / (start - y_min).max(1e-12))
+                lower * ((y - y_min) / crate::numeric::positive_span(start - y_min, 1e-12))
             } else if y >= end {
-                lower + gap + upper * ((y - end) / (y_max - end).max(1e-12))
+                lower
+                    + gap
+                    + upper * ((y - end) / crate::numeric::positive_span(y_max - end, 1e-12))
             } else {
-                lower + gap * ((y - start) / (end - start).max(1e-12))
+                lower + gap * ((y - start) / crate::numeric::positive_span(end - start, 1e-12))
             }
         } else {
-            (y - y_min) / (y_max - y_min).max(1e-12)
+            (y - y_min) / crate::numeric::positive_span(y_max - y_min, 1e-12)
         };
         if self.reversed[1] {
             v = 1.0 - v;

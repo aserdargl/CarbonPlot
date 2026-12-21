@@ -1893,3 +1893,17 @@ already deployed P16 downstream patches. Consumers pin the new wheel checksum an
 clean source commit. XYZ preparation and raster bytes are unchanged.
 
 `carbonplot_abi_version() -> int` returns **1**; `carbonplot_version() -> str` returns the crate version; `carbonplot_capabilities() -> list[str]` advertises exactly the nine existing callable capabilities. These three metadata functions extend module introspection only. Python methods, JSON and numerical behavior are unchanged. Datenburg ABI 11 is not claimed. The Windows release uses PyO3 `abi3-py310` and links `python3.dll`; `scripts/package_py.py --output <directory>` builds a cp310-abi3-win_amd64 wheel plus a SHA-256 manifest and the identical neutral publication source. Cross-interpreter runtime verification remains a downstream Sandbox gate.
+
+## CarbonPlot 0.2.0
+
+The Python extension keeps ABI 1 and the nine capabilities. The Rust borrowed API
+adds Bar and ScatterFit. The scientific linear fit uses translated, scaled
+coordinates and compensated sums. Constant X is singular. Large offsets and
+tiny nonzero X spans no longer trigger a fixed tolerance rejection. The desktop
+scatter path retains the existing 100 samples and its Qt arithmetic order.
+
+Scale tolerances for fits, linear axes, contours, surfaces, percentage normalization,
+smoothing and numeric X headers shrink with data below
+one. Data of magnitude one or more keeps the earlier thresholds. Samples count as
+distinct relative to the sampled X span. Bar width follows dense spacing. The 0.01
+floor applies only up to 75% of the mean spacing.

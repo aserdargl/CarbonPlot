@@ -38,7 +38,10 @@ impl ContourPalette {
     }
 
     pub fn knot_color(&self, value: f64, low: f64, high: f64) -> [u8; 3] {
-        sample_rgb(&self.stops, (value - low) / (high - low).max(1e-9))
+        sample_rgb(
+            &self.stops,
+            (value - low) / crate::numeric::positive_span(high - low, 1e-9),
+        )
     }
 }
 

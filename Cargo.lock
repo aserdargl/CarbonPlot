@@ -63,7 +63,7 @@ dependencies = [
 
 [[package]]
 name = "carbonplot-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rayon",
  "realfft",
@@ -74,7 +74,7 @@ dependencies = [
 
 [[package]]
 name = "carbonplot-headless-2d"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "carbonplot-core",
  "png",
@@ -91,7 +91,7 @@ dependencies = [
 
 [[package]]
 name = "carbonplot-py"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "carbonplot-core",
  "carbonplot-qt-codec",
@@ -103,7 +103,7 @@ dependencies = [
 
 [[package]]
 name = "carbonplot-qt-codec"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "carbonplot-core",
  "serde_json",
