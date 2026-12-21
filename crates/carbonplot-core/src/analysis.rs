@@ -1,3 +1,6 @@
+//! Tabular matrix and clipboard analysis for CarbonPlot.
+//!
+//! Parses delimited text, extracts manual or matrix-bound series, infers axes and units, and computes normalized data, KPIs, and monotone PCHIP curves.
 #![allow(clippy::collapsible_if)]
 // Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot.rs:3-875
 // Source file SHA-256: c568bc6f3139ab5526a594f1e7abd752ab2e2b648814d2aa5e5fd1b9d977afd2

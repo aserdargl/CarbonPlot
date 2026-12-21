@@ -116,7 +116,7 @@ impl LayoutCore {
             .to_string())
     }
     pub fn create_scene_3d(&self, input_json: &str) -> Result<crate::scene3d::Scene3D> {
-        crate::scene3d::Scene3D::from_json(input_json)
+        crate::scene3d::Scene3D::from_json(input_json).map_err(message)
     }
     pub fn scene_3d_raster_plan(
         &self,

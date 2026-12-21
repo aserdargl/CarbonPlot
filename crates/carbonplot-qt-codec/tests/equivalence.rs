@@ -1,5 +1,5 @@
 //! Source oracle: independently extracted, hash-checked original functions.
-#[path = "../../../tools/equivalence/src/stage4b_original.rs"]
+#[path = "support/stage4b_original.rs"]
 #[allow(clippy::chunks_exact_to_as_chunks)] // Preserve the frozen source.
 mod original;
 use carbonplot_core::{layout::LayoutCore, paint::PathTileIndex};

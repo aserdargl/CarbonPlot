@@ -432,7 +432,7 @@ impl Recipe {
             return Err("Invalid legend size".into());
         }
         if let Some(view) = self.view_3d.as_ref() {
-            crate::scene3d::validate_view(view.clone())?;
+            crate::scene3d::validate_view(view.clone()).map_err(|e| e.to_string())?;
         }
         self.annotations.validate()?;
         if let Some(shared) = &self.shared_x {

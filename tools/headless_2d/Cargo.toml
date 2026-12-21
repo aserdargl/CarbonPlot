@@ -1,7 +1,10 @@
 [package]
 name = "carbonplot-headless-2d"
 version = "0.1.0"
-edition = "2021"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
 publish = false
 default-run = "carbonplot-render-2d"
 

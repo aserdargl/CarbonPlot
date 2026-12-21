@@ -1,3 +1,6 @@
+//! 3D surface, wireframe, line, and point scene preparation and rendering.
+//!
+//! Provides [`Scene3D`] and [`Camera`] for matrix or XYZ series geometry, camera navigation, projection, rasterization, and frame inspection.
 // Preserve original expressions/control flow; ok_expect is in the source parity test.
 #![allow(
     clippy::collapsible_if,
@@ -8,6 +11,7 @@
 )]
 // Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_3d.rs:6-296
 // Source file SHA-256: 1c2afd39ec45302f2afd3b32a011c7d57a809fe441df4235bf7f8291b0c7bb96
+use crate::Error;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -247,8 +251,9 @@ pub struct ViewState {
     material: Option<String>,
     lighting: bool,
 }
-pub fn validate_view(value: Value) -> Result<Value, String> {
-    let state: ViewState = serde_json::from_value(value).map_err(|e| e.to_string())?;
+pub fn validate_view(value: Value) -> crate::Result<Value> {
+    let state: ViewState =
+        serde_json::from_value(value).map_err(|e| Error::Scene3D(e.to_string()))?;
     state.camera.validate()?;
     if state.material.as_ref().is_some_and(|v| {
         ![
@@ -262,9 +267,9 @@ pub fn validate_view(value: Value) -> Result<Value, String> {
         ]
         .contains(&v.as_str())
     }) {
-        return Err("Invalid 3D render mode".into());
+        return Err(Error::Scene3D("Invalid 3D render mode".into()));
     }
-    serde_json::to_value(state).map_err(|e| e.to_string())
+    serde_json::to_value(state).map_err(|e| Error::Scene3D(e.to_string()))
 }
 fn axis_tick_label(raw: f64) -> String {
     if raw != 0. && (raw.abs() >= 1e5 || raw.abs() < 1e-3) {
@@ -360,7 +365,7 @@ impl Default for Camera {
     }
 }
 impl Camera {
-    pub fn validate(&self) -> Result<(), String> {
+    pub fn validate(&self) -> crate::Result<()> {
         if ![
             self.yaw,
             self.pitch,
@@ -382,7 +387,7 @@ impl Camera {
             || !(1.5..=100.).contains(&self.distance)
             || !["orthographic", "perspective"].contains(&self.projection.as_str())
         {
-            return Err("Invalid CarbonPlot 3D camera.".into());
+            return Err(Error::Scene3D("Invalid CarbonPlot 3D camera.".into()));
         }
         Ok(())
     }

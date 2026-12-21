@@ -1,3 +1,9 @@
 [workspace]
 members = ["crates/carbonplot-core", "crates/carbonplot-py", "crates/carbonplot-qt-codec", "tools/headless_2d"]
 resolver = "2"
+
+[workspace.package]
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/aserdargl/CarbonPlot"
+rust-version = "1.95"

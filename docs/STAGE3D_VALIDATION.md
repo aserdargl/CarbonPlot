@@ -1,5 +1,7 @@
 # Aşama 3d doğrulama — 15 Kasım 2026
 
+> Not: `tools/equivalence` doğrulama çalışma alanı kaldırıldı; bu belgede adı geçen betikler ve `*_original.rs` dosyaları `c9d18d6` commit'inin git geçmişinde durur. CI'da hâlâ kullanılan `stage4b_original.rs`, `crates/carbonplot-qt-codec/tests/support/` altına taşındı.
+
 LayoutCore, WorkbookCore ve nötr publication profili carbonplot-core'a taşındı.
 Kaynak inceleme/hash tarihi 14 Kasım; son doğrulama 15 Kasım 2026.
 Datenburg yalnız okundu: orada dosya yazma/silme/oluşturma, build/test/GUI

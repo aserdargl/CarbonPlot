@@ -1,2 +1,8 @@
+# Text files are stored and checked out with LF on every platform.
+* text=auto eol=lf
+*.png binary
+*.pyd binary
+*.dll binary
+
 # Dondurulmuş oracle byte'ları checkout/commit sırasında normalize edilmez.
 /fixtures/carbon_plot_3d_raster_golden.json -text

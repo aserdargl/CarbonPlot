@@ -3,7 +3,11 @@
 // Binary GPU presentation of the retained CPU scene. Scientific values stay f64.
 use super::*;
 
-pub fn payload(scene: &Scene3D, style_json: &str) -> Result<(String, Vec<u8>), String> {
+pub fn payload(scene: &Scene3D, style_json: &str) -> crate::Result<(String, Vec<u8>)> {
+    payload_impl(scene, style_json).map_err(Error::Scene3D)
+}
+
+fn payload_impl(scene: &Scene3D, style_json: &str) -> Result<(String, Vec<u8>), String> {
     let style: Style = serde_json::from_str(style_json).map_err(|e| e.to_string())?;
     if scene.vertices.iter().any(|vertex| !vertex.sample) {
         return Err(String::from("A cropped matrix uses CPU preview"));

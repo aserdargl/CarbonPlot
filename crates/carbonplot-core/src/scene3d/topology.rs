@@ -87,15 +87,13 @@ impl Projection {
 // Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_3d.rs:297-805
 // Source file SHA-256: 1c2afd39ec45302f2afd3b32a011c7d57a809fe441df4235bf7f8291b0c7bb96
 impl Scene3D {
-    pub fn from_json(input: &str) -> Result<Self, String> {
-        Self::with_executor(
-            input,
-            crate::executor::Executor::with_available_workers().map_err(|e| e.to_string())?,
-        )
+    pub fn from_json(input: &str) -> crate::Result<Self> {
+        let executor = crate::executor::Executor::with_available_workers()?;
+        Self::with_executor(input, executor)
     }
-    pub fn with_executor(input: &str, executor: crate::executor::Executor) -> Result<Self, String> {
-        let input = serde_json::from_str(input).map_err(|e| e.to_string())?;
-        Self::from_input(input, executor)
+    pub fn with_executor(input: &str, executor: crate::executor::Executor) -> crate::Result<Self> {
+        let input = serde_json::from_str(input).map_err(|e| Error::Scene3D(e.to_string()))?;
+        Self::from_input(input, executor).map_err(Error::Scene3D)
     }
 
     pub fn from_indexed_points(

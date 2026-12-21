@@ -38,6 +38,8 @@ pub enum Error {
     Analysis(String),
     Axes(String),
     MainPlot(String),
+    Scene3D(String),
+    Units(String),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -76,7 +78,9 @@ impl fmt::Display for Error {
             | Self::Coordinates(message)
             | Self::Analysis(message)
             | Self::Axes(message)
-            | Self::MainPlot(message) => f.write_str(message),
+            | Self::MainPlot(message)
+            | Self::Scene3D(message)
+            | Self::Units(message) => f.write_str(message),
         }
     }
 }

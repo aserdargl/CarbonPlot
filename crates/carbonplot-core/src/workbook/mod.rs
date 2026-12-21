@@ -1,3 +1,6 @@
+//! Multi-sheet workbook state, spreadsheet batch edits, and range bindings.
+//!
+//! Provides [`WorkbookCore`] for sheet lifecycle, undo/redo history, range highlights, tab planning, and series membership updates.
 type Result<T> = std::result::Result<T, String>;
 fn message(s: impl ToString) -> String {
     s.to_string()

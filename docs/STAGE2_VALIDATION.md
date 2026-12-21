@@ -1,5 +1,7 @@
 # Aşama 2 doğrulama — 14 Kasım 2026
 
+> Not: `tools/equivalence` doğrulama çalışma alanı kaldırıldı; bu belgede adı geçen betikler ve `*_original.rs` dosyaları `c9d18d6` commit'inin git geçmişinde durur. CI'da hâlâ kullanılan `stage4b_original.rs`, `crates/carbonplot-qt-codec/tests/support/` altına taşındı.
+
 Sonuç: taşınan hesap gövdeleri kaynakla metin eşitliğinde; aşağıdaki sınırlı
 karşılaştırma kümesinde f64 bit farkı, geometri byte farkı veya hata metni farkı
 bulunmadı. Bütün olası girdiler/platformlar için eşdeğerlik iddiası değildir.

@@ -1,5 +1,7 @@
 # Kaynak izi — 14 Kasım 2026
 
+> Not: `tools/equivalence` doğrulama çalışma alanı kaldırıldı; bu belgede adı geçen betikler ve `*_original.rs` dosyaları `c9d18d6` commit'inin git geçmişinde durur. CI'da hâlâ kullanılan `stage4b_original.rs`, `crates/carbonplot-qt-codec/tests/support/` altına taşındı.
+
 ## Aşama 3c-1 kopya aralıkları ve uyarlamalar
 
 Kaynak kök `D:/MySoftware/Datenburg/rust/datenburg_accel/src/`; satırlar
@@ -340,7 +342,7 @@ doğrular, üretim codec ve bağımsız orijinal oracle'ı rustfmt sonrası dene
 | paint 205–252 | codec `clipped_typed_path`, mevcut core `clipped_points` çıktısını encode eder; hesap tekrar kopyalanmaz |
 | paint 253–279 | codec `encode_path`, mevcut core `path_elements` çıktısını alır; hesap tekrar kopyalanmaz |
 | paint 280–292 | codec `encode_elements`; elemanlar borrowed slice olduğundan `in &elements` → `in elements`; alan sırası/bit/endianness korunur |
-| paint 82–292 | tools/equivalence/src/stage4b_original.rs; bağımsız orijinal mapping/clipping/encoding/marker/tile gövdeleri, yalnız import ve rustfmt |
+| paint 82–292 | crates/carbonplot-qt-codec/tests/support/stage4b_original.rs; bağımsız orijinal mapping/clipping/encoding/marker/tile gövdeleri, yalnız import ve rustfmt |
 | layout 1074–1079,1146–1173,1194–1201 | py/layout.rs üç yeni metot; private alanlar yerine mevcut owned core accessor'ları, PyBytes ve detach sınırı aynı |
 | native_transport 184–211,282–287,321–326 | tests_py/test_qt_codec.py Qt byte decode/pick, nonmonotonic full path, unknown picture/source preservation |
 | dense_markers 46–89 | native threshold/full marker/stamp beklentileri; sprite Qt image yerine bir premultiplied pixel; million native çıktı kontrolü, süre kapısı alınmadı |

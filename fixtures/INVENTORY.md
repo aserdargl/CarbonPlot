@@ -1,5 +1,7 @@
 # Dondurulmuş fixture ve aktarım envanteri
 
+> Not: `tools/equivalence` doğrulama çalışma alanı kaldırıldı; bu belgede adı geçen betikler ve `*_original.rs` dosyaları `c9d18d6` commit'inin git geçmişinde durur. CI'da hâlâ kullanılan `stage4b_original.rs`, `crates/carbonplot-qt-codec/tests/support/` altına taşındı.
+
 Kaynak kök: `D:/MySoftware/Datenburg`. İnceleme: 14 Kasım 2026; yalnız statik okuma, test/build/GUI çalıştırılmadı.
 Kaynak dosyaların ham SHA-256 kayıtları: [PROVENANCE.md](../docs/PROVENANCE.md).
 

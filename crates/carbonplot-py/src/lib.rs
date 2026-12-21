@@ -267,6 +267,8 @@ fn carbonplot_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     )?)?;
     m.add_function(wrap_pyfunction!(paint::_carbon_plot_fill_gradient_rect, m)?)?;
     #[cfg(all(windows, target_arch = "x86_64"))]
+    m.add("_CARBON_PLOT_QT_STROKE_ABI", qt_stroke::QT_STROKE_ABI)?;
+    #[cfg(all(windows, target_arch = "x86_64"))]
     m.add_function(wrap_pyfunction!(
         qt_stroke::_carbon_plot_raster_qt_stroke,
         m

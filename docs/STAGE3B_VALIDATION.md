@@ -1,5 +1,7 @@
 # Aşama 3b doğrulama — 14 Kasım 2026
 
+> Not: `tools/equivalence` doğrulama çalışma alanı kaldırıldı; bu belgede adı geçen betikler ve `*_original.rs` dosyaları `c9d18d6` commit'inin git geçmişinde durur. CI'da hâlâ kullanılan `stage4b_original.rs`, `crates/carbonplot-qt-codec/tests/support/` altına taşındı.
+
 Analiz/metin/PCHIP, axes ve main_plot saf kernel'leri core'a taşındı.
 Aşağıdaki sınırlı girdi kümesinde sıfır f64 bit, JSON string ve hata metni
 farkı bulundu. Tüm girdiler/platformlar için eşdeğerlik iddiası değildir.

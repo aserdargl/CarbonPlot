@@ -8,6 +8,8 @@ use pyo3::prelude::*;
 use std::ffi::c_void;
 use std::mem::{self, MaybeUninit};
 
+pub const QT_STROKE_ABI: &str = "6.10";
+
 type CreateStroke = unsafe extern "system" fn(
     stroker: *const c_void,
     result: *mut usize,
@@ -37,6 +39,19 @@ impl Drop for Outline<'_> {
     }
 }
 
+fn is_aligned_pointer(address: usize) -> bool {
+    address != 0 && address.is_multiple_of(mem::align_of::<usize>())
+}
+
+/// Rasterizes a stroked `QPainterPath` using host-supplied Qt 6.10 entry points.
+///
+/// # Safety contract
+///
+/// The caller must pass valid addresses of `QPainterPathStroker::createStroke`,
+/// `QPainterPath::elementCount`, `QPainterPath::elementAt`, and
+/// `QPainterPath::~QPainterPath` from a loaded Qt whose `major.minor` version
+/// equals `QT_STROKE_ABI`, plus live `stroker` and `path` pointers kept alive
+/// for the call. Any other input is undefined behaviour.
 #[pyfunction]
 pub fn _carbon_plot_raster_qt_stroke(
     py: Python<'_>,
@@ -51,9 +66,12 @@ pub fn _carbon_plot_raster_qt_stroke(
     argb: u32,
 ) -> PyResult<bool> {
     let color = argb.to_le_bytes();
+    // Code addresses carry no alignment guarantee; only object pointers do.
     if addresses.contains(&0)
-        || stroker == 0
-        || path == 0
+        || !is_aligned_pointer(stroker)
+        || !is_aligned_pointer(path)
+        || !scale.is_finite()
+        || !offset.is_finite()
         || color[..3].iter().any(|&channel| channel > color[3])
     {
         return Ok(false);

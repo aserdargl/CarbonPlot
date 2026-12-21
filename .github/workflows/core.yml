@@ -21,6 +21,8 @@ jobs:
       - run: cargo test --locked -p carbonplot-core -p carbonplot-qt-codec -p carbonplot-headless-2d
       - run: cargo test --locked -p carbonplot-core --features unit-catalog catalog_temperature
       - run: cargo doc --locked --workspace --no-deps
+        env:
+          RUSTDOCFLAGS: -D warnings
       - shell: bash
         run: |
           for example in xy science layout scene3d workbook; do
@@ -28,11 +30,21 @@ jobs:
           done
       - run: cargo check --locked --manifest-path tools/headless_2d/Cargo.toml --example oscillations
 
+  msrv:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      # 1.95 must match `rust-version` in the root Cargo.toml.
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.95"
+      - run: cargo check --locked --workspace --all-targets
+
   python:
     runs-on: windows-latest
     strategy:
       matrix:
-        python: ["3.11", "3.13"]
+        python: ["3.10", "3.11", "3.13"]
     env:
       QT_QPA_PLATFORM: offscreen
       CARBONPLOT_PY_DIR: ${{ github.workspace }}/target/python
@@ -42,7 +54,7 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - uses: dtolnay/rust-toolchain@stable
-      - run: python -m pip install pytest numpy PyQt6
+      - run: python -m pip install pytest numpy "PyQt6==6.10.*"
       - run: cargo build --locked -p carbonplot-py --features extension-module
       - run: |
           New-Item -ItemType Directory -Force $env:CARBONPLOT_PY_DIR

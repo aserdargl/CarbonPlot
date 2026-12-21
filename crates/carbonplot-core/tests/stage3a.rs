@@ -85,7 +85,7 @@ fn source_replacement_mutation_style_empty_and_nonfinite_queries() {
 fn index_threshold_gaps_degenerate_views_and_full_resolution() {
     for n in [255, 256, 4096] {
         for kind in 0..6 {
-            // Formula edge coverage; exact NumPy random recipe is tested by tools/equivalence.
+            // Formula edge coverage; exact NumPy random recipe was verified by the former tools/equivalence workspace (see git history at c9d18d6).
             let x: Vec<_> = (0..n)
                 .map(|i| match kind {
                     1 => 0.,

@@ -1,5 +1,7 @@
 # Aşama 3c-2 doğrulama — 14 Kasım 2026
 
+> Not: `tools/equivalence` doğrulama çalışma alanı kaldırıldı; bu belgede adı geçen betikler ve `*_original.rs` dosyaları `c9d18d6` commit'inin git geçmişinde durur. CI'da hâlâ kullanılan `stage4b_original.rs`, `crates/carbonplot-qt-codec/tests/support/` altına taşındı.
+
 Bilimsel plan, tekrar grupları/SD/SE/CI95/PCHIP bandları, yedi fiziksel fit,
 contour ve eski science surface planı carbonplot-core'a taşındı. Aşağıdaki
 sınırlı girdi kümesinde fark bulunmadı; bütün girdiler/platformlar için genel

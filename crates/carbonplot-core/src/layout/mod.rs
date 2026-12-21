@@ -1,3 +1,6 @@
+//! Multi-panel layout state, retained plot geometry, and linked workbook axis pools.
+//!
+//! Manages panel grids, series assignment, workspace snapshots, point buffers, and panel export plans via [`LayoutCore`].
 type Result<T> = std::result::Result<T, String>;
 fn message(s: impl ToString) -> String {
     s.to_string()

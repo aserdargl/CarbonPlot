@@ -5,8 +5,8 @@ pub struct CatalogUnits;
 
 /// Original worksheet diagnostics for transport adapters.
 #[cfg(feature = "unit-catalog")]
-pub fn catalog_affine(unit: &str) -> std::result::Result<(f64, f64), String> {
-    crate::unit_catalog::temperature_unit_kelvin_affine(unit)
+pub fn catalog_affine(unit: &str) -> Result<(f64, f64)> {
+    crate::unit_catalog::temperature_unit_kelvin_affine(unit).map_err(Error::Units)
 }
 
 #[cfg(feature = "unit-catalog")]

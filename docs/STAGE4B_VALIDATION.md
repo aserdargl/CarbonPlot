@@ -1,5 +1,7 @@
 # Aşama 4b doğrulama — 15 Kasım 2026
 
+> Not: `tools/equivalence` doğrulama çalışma alanı kaldırıldı; bu belgede adı geçen betikler ve `*_original.rs` dosyaları `c9d18d6` commit'inin git geçmişinde durur. CI'da hâlâ kullanılan `stage4b_original.rs`, `crates/carbonplot-qt-codec/tests/support/` altına taşındı.
+
 `carbonplot-qt-codec` workspace üyesidir; saf Rust, `#![forbid(unsafe_code)]`,
 Qt/PyO3/NumPy bağımlılığı yoktur. Bağımlılık yönü py → codec → core'dur.
 Core dosyaları ve frozen fixture değişmedi. Datenburg'a yazılmadı; orada

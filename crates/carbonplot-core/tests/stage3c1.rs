@@ -305,6 +305,7 @@ fn descending_coordinates_log_interpolation_and_clip() {
     assert!(Scene3D::from_json(&bad.to_string())
         .err()
         .unwrap()
+        .to_string()
         .contains("monotonic"));
     let mut numeric =
         scene(json!({"matrix":[[1,2,3],[4,5,6]],"x_labels":["10","2","0"],"y_labels":["20","5"]}));

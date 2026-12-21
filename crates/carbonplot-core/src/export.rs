@@ -1,3 +1,6 @@
+//! Atomic staged file export and workbook output filename/format helpers.
+//!
+//! Stages writes beside the destination, updates JPEG JFIF DPI when requested, and resolves export targets.
 use std::fs::{self, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};

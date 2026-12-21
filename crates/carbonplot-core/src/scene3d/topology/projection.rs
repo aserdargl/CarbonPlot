@@ -160,7 +160,7 @@ impl Scene3D {
         style: Style,
         key: String,
     ) -> Result<(), String> {
-        camera.validate()?;
+        camera.validate().map_err(|e| e.to_string())?;
         if style.dashes.iter().flatten().any(|pair| {
             pair.iter().any(|v| !v.is_finite() || *v <= 0.) || !(pair[0] + pair[1]).is_finite()
         }) || style

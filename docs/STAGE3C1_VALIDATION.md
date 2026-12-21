@@ -1,5 +1,7 @@
 # Aşama 3c-1 doğrulama — 14 Kasım 2026
 
+> Not: `tools/equivalence` doğrulama çalışma alanı kaldırıldı; bu belgede adı geçen betikler ve `*_original.rs` dosyaları `c9d18d6` commit'inin git geçmişinde durur. CI'da hâlâ kullanılan `stage4b_original.rs`, `crates/carbonplot-qt-codec/tests/support/` altına taşındı.
+
 Retained f64 sahne/topoloji/kamera/malzeme, CPU depth raster/picking,
 validate_view/raster_plan ve GPU binary payload carbonplot-core'a taşındı.
 Aşağıdaki sınırlı girdilerde kaynakla sıfır fark bulundu; bütün girdiler veya

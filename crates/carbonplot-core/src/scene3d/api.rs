@@ -3,7 +3,7 @@ use super::*;
 // Source file SHA-256: 1c2afd39ec45302f2afd3b32a011c7d57a809fe441df4235bf7f8291b0c7bb96
 
 impl Scene3D {
-    pub fn new(input_json: &str) -> Result<Self, String> {
+    pub fn new(input_json: &str) -> crate::Result<Self> {
         Self::from_json(input_json)
     }
     pub fn camera_json(&self) -> String {
@@ -19,14 +19,18 @@ impl Scene3D {
         width: usize,
         height: usize,
         style_json: &str,
-    ) -> Result<(), String> {
-        let camera: Camera = serde_json::from_str(camera_json).map_err(|e| e.to_string())?;
-        let style: Style = serde_json::from_str(style_json).map_err(|e| e.to_string())?;
+    ) -> crate::Result<()> {
+        let camera: Camera =
+            serde_json::from_str(camera_json).map_err(|e| Error::Scene3D(e.to_string()))?;
+        let style: Style =
+            serde_json::from_str(style_json).map_err(|e| Error::Scene3D(e.to_string()))?;
         let key = format!("{camera_json}:{width}:{height}:{style_json}");
         self.prepare(camera, width, height, style, key)
+            .map_err(Error::Scene3D)
     }
-    pub fn labels_json(&mut self, labels_json: &str) -> Result<(), String> {
-        let labels: [String; 3] = serde_json::from_str(labels_json).map_err(|e| e.to_string())?;
+    pub fn labels_json(&mut self, labels_json: &str) -> crate::Result<()> {
+        let labels: [String; 3] =
+            serde_json::from_str(labels_json).map_err(|e| Error::Scene3D(e.to_string()))?;
         if labels != self.labels {
             self.labels = labels;
             self.frame = None;
@@ -34,15 +38,16 @@ impl Scene3D {
         Ok(())
     }
     /// Update interactive GPU camera without allocating a projected CPU frame.
-    pub fn gpu_camera_json(&mut self, camera_json: &str) -> Result<(), String> {
-        let camera: Camera = serde_json::from_str(camera_json).map_err(|e| e.to_string())?;
+    pub fn gpu_camera_json(&mut self, camera_json: &str) -> crate::Result<()> {
+        let camera: Camera =
+            serde_json::from_str(camera_json).map_err(|e| Error::Scene3D(e.to_string()))?;
         camera.validate()?;
         self.camera = camera;
         Ok(())
     }
-    pub fn navigate_json(&mut self, action: &str, dx: f64, dy: f64) -> Result<String, String> {
+    pub fn navigate_json(&mut self, action: &str, dx: f64, dy: f64) -> crate::Result<String> {
         if !dx.is_finite() || !dy.is_finite() {
-            return Err(String::from("Invalid 3D navigation delta"));
+            return Err(Error::Scene3D("Invalid 3D navigation delta".into()));
         }
         let mut c = self.camera.clone();
         match action {
@@ -80,7 +85,7 @@ impl Scene3D {
                 c.yaw = -45.;
                 c.pitch = 35.26438968;
             }
-            _ => return Err(String::from("Unknown 3D navigation command")),
+            _ => return Err(Error::Scene3D("Unknown 3D navigation command".into())),
         }
         c.validate()?;
         self.camera = c;
@@ -94,11 +99,14 @@ impl Scene3D {
         height: usize,
         style_json: &str,
         vector: bool,
-    ) -> Result<String, String> {
-        let camera: Camera = serde_json::from_str(camera_json).map_err(|e| e.to_string())?;
-        let style: Style = serde_json::from_str(style_json).map_err(|e| e.to_string())?;
+    ) -> crate::Result<String> {
+        let camera: Camera =
+            serde_json::from_str(camera_json).map_err(|e| Error::Scene3D(e.to_string()))?;
+        let style: Style =
+            serde_json::from_str(style_json).map_err(|e| Error::Scene3D(e.to_string()))?;
         let key = format!("{camera_json}:{width}:{height}:{style_json}");
-        self.prepare(camera, width, height, style, key)?;
+        self.prepare(camera, width, height, style, key)
+            .map_err(Error::Scene3D)?;
         let f = self.frame.as_ref().unwrap();
         let mut triangles = Vec::new();
         if vector {
@@ -153,15 +161,15 @@ impl Scene3D {
         }
         Ok(packet.to_string())
     }
-    pub fn raster_frame(&mut self) -> Result<Vec<u8>, String> {
+    pub fn raster_frame(&mut self) -> crate::Result<Vec<u8>> {
         Ok(self.raster_frame_bytes()?.to_vec())
     }
 
-    pub fn raster_frame_bytes(&mut self) -> Result<&[u8], String> {
+    pub fn raster_frame_bytes(&mut self) -> crate::Result<&[u8]> {
         let f = self
             .frame
             .as_mut()
-            .ok_or_else(|| String::from("Prepare a 3D frame first"))?;
+            .ok_or_else(|| Error::Scene3D("Prepare a 3D frame first".into()))?;
         if f.rgba.is_empty() {
             let source = &self.vertices;
             let triangles = &self.triangles;
@@ -208,13 +216,13 @@ impl Scene3D {
         }
         Ok(&f.rgba)
     }
-    pub fn pick_json(&self, x: f64, y: f64, radius: f64) -> Result<String, String> {
+    pub fn pick_json(&self, x: f64, y: f64, radius: f64) -> crate::Result<String> {
         let f = self
             .frame
             .as_ref()
-            .ok_or_else(|| String::from("Prepare a 3D frame first"))?;
+            .ok_or_else(|| Error::Scene3D("Prepare a 3D frame first".into()))?;
         if ![x, y, radius].iter().all(|v| v.is_finite()) || radius < 0. {
-            return Err(String::from("Invalid 3D pick"));
+            return Err(Error::Scene3D("Invalid 3D pick".into()));
         }
         if x < f.rect[0] || y < f.rect[1] || x > f.rect[0] + f.rect[2] || y > f.rect[1] + f.rect[3]
         {
@@ -308,8 +316,11 @@ impl Scene3D {
     }
 
     /// The CPU and GPU presenters consume the identical camera projection and colors.
-    pub fn projected_vertices(&self) -> Result<(Vec<u8>, Vec<u8>), String> {
-        let frame = self.frame.as_ref().ok_or("Prepare a 3D frame first")?;
+    pub fn projected_vertices(&self) -> crate::Result<(Vec<u8>, Vec<u8>)> {
+        let frame = self
+            .frame
+            .as_ref()
+            .ok_or_else(|| Error::Scene3D("Prepare a 3D frame first".into()))?;
         let mut positions = Vec::with_capacity(frame.vertices.len() * 32);
         let mut colors = Vec::with_capacity(frame.vertices.len() * 4);
         for vertex in &frame.vertices {
