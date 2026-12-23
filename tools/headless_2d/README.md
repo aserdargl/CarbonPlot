@@ -52,7 +52,9 @@ $inputs = "$out/1000000-data_x"
 & $render window "$out/chart.json" "$inputs/x.f64" "$inputs/y.f64" $font
 ```
 
-Chart settings can specify `width`, `height`, `dots_per_meter`, `title`, `x_label`, `y_label`, `legend`, `bounds`, `color`, `background`, `line_width`, `antialias`, `grid` and `minor_grid`. Bounds are `[xmin, xmax, ymin, ymax]`. Omit them for data-driven limits. Colors are RGBA byte arrays. The data files are separate little-endian f64 columns. Nonfinite pairs break the line and source points stay in input order. Ordered X enables viewport clipping.
+Chart settings can specify `width`, `height`, `dots_per_meter`, `title`, `x_label`, `y_label`, `legend`, `legend_position`, `bounds`, `color`, `background`, `line_width`, `antialias`, `grid` and `minor_grid`. Bounds are `[xmin, xmax, ymin, ymax]`. Omit them for data-driven limits. Colors are RGBA byte arrays. The data files are separate little-endian f64 columns. Nonfinite pairs break the line and source points stay in input order. Ordered X enables viewport clipping.
+
+`legend_position` is `auto` by default and picks the corner or edge center that covers the least data. When every spot covers some, `outside_right` places the legend beside the plot. The other values are `top_right`, `top_left`, `bottom_right`, `bottom_left` and `hidden`. The native viewer keeps an automatic legend at the upper right so it does not move while panning.
 
 For multiple series, pass a JSON manifest in place of the two column arguments. Column paths are relative to the manifest. Series render in manifest order and share automatic bounds. Each series may specify `legend`, `color` and `line_width`. The first series falls back to the chart color and later ones to the automatic palette. A missing width uses the chart setting.
 

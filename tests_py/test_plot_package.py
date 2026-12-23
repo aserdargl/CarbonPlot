@@ -42,6 +42,18 @@ def test_summary_kinds(kind):
     assert "#c08a00" in figure.to_svg()
 
 
+def test_legend_avoids_data_and_accepts_positions():
+    def figure(legend="auto"):
+        return cp.plot([0, 1], [0, 1], name="rising", legend=legend).to_svg()
+
+    # The line ends in the upper right corner, so the upper left is free.
+    assert figure() == figure("top_left") != figure("top_right")
+    positions = ["top_right", "top_left", "bottom_right", "bottom_left", "outside_right", "hidden"]
+    assert len({figure(position) for position in positions}) == len(positions)
+    with pytest.raises(ValueError, match="legend"):
+        figure("middle")
+
+
 def test_fields_accept_any_memory_layout_and_grid_combines():
     z = np.arange(12.0).reshape(3, 4)
     figures = [cp.heatmap(z), cp.heatmap(np.asfortranarray(z)), cp.heatmap(z[::-1][::-1])]

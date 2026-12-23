@@ -14,6 +14,7 @@ The 0.x API can change between minor versions.
 - `carbonplot`, a Python package that draws PNG, SVG and PDF files from arrays.
 - Type stubs for `carbonplot` and `carbonplot_native`.
 - A workflow that builds Windows and Linux wheels and attaches them to a published release.
+- `ChartOptions::legend_position` and the Python `legend` argument, including a legend beside the plot.
 - Criterion benchmarks, property tests and a test of the Qt stroke bridge against the installed Qt.
 
 ### Changed
@@ -22,6 +23,7 @@ The 0.x API can change between minor versions.
 - **Breaking:** `PlotKind` and `SeriesGeometry` are non-exhaustive and have new variants.
 - `Chart::from_plot` gives each series its own color. It drew every series in the chart color before.
 - `Chart::from_plot` leaves a 4% margin around automatic bounds so markers, error bars and bar tops are not cut. Plain lines keep the exact data limits.
+- The legend moves to the spot that covers the least data. Set `LegendPosition::TopRight` for the earlier behavior.
 - `encode_png` compresses its output. Use `encode_png_uncompressed` for the earlier behavior.
 - Source references moved from Rust comments to [PROVENANCE.md](docs/PROVENANCE.md).
 

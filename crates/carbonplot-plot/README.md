@@ -22,4 +22,6 @@ fig.save("waves.png")
 
 `plot` takes `x_err` and `y_err` for error bars and `x_scale="log"` or `y_scale="log"` for logarithmic axes. NaN breaks a line and is left out of statistics.
 
+The legend moves to the spot that covers the least data. When every spot covers some, `legend="outside_right"` places it beside the plot. `top_right`, `top_left`, `bottom_right` and `bottom_left` fix a corner, and `hidden` leaves it out.
+
 Text uses a common system font. Pass `font="path/to/font.ttf"` to choose one, which is required when none is found.

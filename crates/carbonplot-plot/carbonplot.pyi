@@ -11,6 +11,9 @@ Column: TypeAlias = NDArray[np.floating] | NDArray[np.integer] | Sequence[float]
 Matrix: TypeAlias = NDArray[np.floating] | NDArray[np.integer] | Sequence[Sequence[float]]
 Scale: TypeAlias = Literal["linear", "log"]
 Path: TypeAlias = str | PathLike[str]
+Legend: TypeAlias = Literal[
+    "auto", "top_right", "top_left", "bottom_right", "bottom_left", "outside_right", "hidden"
+]
 
 __version__: str
 
@@ -50,6 +53,7 @@ def plot(
     y_label: str = "",
     x_scale: Scale = "linear",
     y_scale: Scale = "linear",
+    legend: Legend = "auto",
     size: tuple[int, int] = (960, 600),
     font: Path | None = None,
 ) -> Figure: ...
@@ -63,6 +67,7 @@ def summary(
     y_label: str = "",
     x_scale: Scale = "linear",
     y_scale: Scale = "linear",
+    legend: Legend = "auto",
     size: tuple[int, int] = (960, 600),
     font: Path | None = None,
 ) -> Figure: ...

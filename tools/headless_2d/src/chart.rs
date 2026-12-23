@@ -51,6 +51,7 @@ pub struct ChartOptions {
     pub x_label: String,
     pub y_label: String,
     pub legend: Option<String>,
+    pub legend_position: LegendPosition,
     pub bounds: Option<[f64; 4]>,
     pub color: [u8; 4],
     pub background: [u8; 4],
@@ -72,6 +73,7 @@ impl Default for ChartOptions {
             x_label: "X".into(),
             y_label: "Y".into(),
             legend: Some("Series".into()),
+            legend_position: LegendPosition::Auto,
             bounds: None,
             color: [37, 99, 235, 255],
             background: WHITE,
@@ -490,7 +492,15 @@ impl<'a> Chart<'a> {
             .map(|&v| self.font.run(&self.scales[1].label(v), tick_size).width())
             .fold(0.0_f32, f32::max);
         let left = (label_height + tick_width + 28.0 + AXIS_TITLE_GAP).max(68.0);
-        let right = self.field.as_ref().map_or(22.0, |field| {
+        let beside = if options.legend_position == LegendPosition::OutsideRight {
+            let rows = self.legend_rows(label_size);
+            22.0 + self
+                .legend_size(&rows, label_size, width * 0.4)
+                .map_or(0.0, |[legend, _]| legend)
+        } else {
+            22.0
+        };
+        let right = self.field.as_ref().map_or(beside, |field| {
             let ticks = self.colorbar_ticks(field, height - top - bottom);
             let labels = ticks.iter().map(|&v| {
                 self.font
@@ -660,21 +670,9 @@ impl<'a> Chart<'a> {
         for series in self.series.iter().filter(|series| series.has_samples) {
             let [xs, ys] = series.columns();
             let color = series.data.color;
-            // Raw data to pixels. Values below a logarithmic axis reach its edge.
-            let place = |x: f64, y: f64| {
-                let display = [self.scales[0].transform(x), self.scales[1].transform(y)];
-                let floor = |v: f64, low: f64| if v == f64::NEG_INFINITY { low } else { v };
-                position(floor(display[0], domain[0]), floor(display[1], domain[2]))
-            };
-            let bar = |target: &mut FrameTarget, [x0, x1]: [f64; 2], y: f64, opacity: f32| {
-                let [left, zero] = place(x0, 0.);
-                let [right, top] = place(x1, y);
-                if let Some(rect) = Rect::from_ltrb(
-                    (left as f32).max(plot.left()),
-                    (top.min(zero) as f32).max(plot.top()),
-                    (right as f32).min(plot.right()),
-                    (top.max(zero) as f32).min(plot.bottom()),
-                ) {
+            let place = |x: f64, y: f64| self.place(x, y, domain, geometry);
+            let bar = |target: &mut FrameTarget, sides: [f64; 2], y: f64, opacity: f32| {
+                if let Some(rect) = self.bar_rect(sides, y, domain, geometry) {
                     target.bar(rect, color, opacity, scale, options.antialias);
                 }
             };
@@ -883,7 +881,7 @@ impl<'a> Chart<'a> {
             )
             .post_scale(scale, scale),
         );
-        self.draw_legend(target, plot, label_size, device_transform)?;
+        self.draw_legend(target, plot, domain, label_size, device_transform)?;
         Ok(())
     }
 
@@ -942,31 +940,55 @@ impl<'a> Chart<'a> {
         )
     }
 
-    fn draw_legend(
+    /// Raw data to pixels. Values below a logarithmic axis reach its edge.
+    fn place(&self, x: f64, y: f64, domain: [f64; 4], geometry: [f64; 4]) -> [f64; 2] {
+        let floor = |v: f64, low: f64| if v == f64::NEG_INFINITY { low } else { v };
+        let x = floor(self.scales[0].transform(x), domain[0]);
+        let y = floor(self.scales[1].transform(y), domain[2]);
+        mapped(x, y, domain, geometry)
+    }
+
+    /// The part of a bar from zero to `y` that lies inside the plot.
+    fn bar_rect(
         &self,
-        target: &mut FrameTarget,
-        plot: Rect,
-        pixels: f32,
-        device_transform: Transform,
-    ) -> Result<(), &'static str> {
-        let rows: Vec<_> = self
-            .series
-            .iter()
-            .filter_map(|series| {
-                let name = series
-                    .data
-                    .legend
-                    .as_deref()
-                    .filter(|name| !name.is_empty())?;
-                Some((name, self.font.run(name, pixels).width(), series))
-            })
-            .collect();
-        if rows.is_empty() {
-            return Ok(());
+        [x0, x1]: [f64; 2],
+        y: f64,
+        domain: [f64; 4],
+        geometry: [f64; 4],
+    ) -> Option<Rect> {
+        let [left, zero] = self.place(x0, 0., domain, geometry);
+        let [right, top] = self.place(x1, y, domain, geometry);
+        let [l, t, w, h] = geometry.map(|v| v as f32);
+        Rect::from_ltrb(
+            (left as f32).max(l),
+            (top.min(zero) as f32).max(t),
+            (right as f32).min(l + w),
+            (top.max(zero) as f32).min(t + h),
+        )
+    }
+
+    /// Name, text width and series of each legend row.
+    fn legend_rows(&self, pixels: f32) -> Vec<(&str, f32, &RetainedSeries<'a>)> {
+        if self.options.legend_position == LegendPosition::Hidden {
+            return Vec::new();
         }
-        let label_width = rows.iter().map(|row| row.1).fold(0.0_f32, f32::max);
+        let named = self.series.iter().filter_map(|series| {
+            let name = series.data.legend.as_deref()?;
+            (!name.is_empty()).then(|| (name, self.font.run(name, pixels).width(), series))
+        });
+        named.collect()
+    }
+
+    /// Frame width, at most `limit`, and row height.
+    fn legend_size(
+        &self,
+        rows: &[(&str, f32, &RetainedSeries<'a>)],
+        pixels: f32,
+        limit: f32,
+    ) -> Option<[f32; 2]> {
+        let label_width = rows.iter().map(|row| row.1).reduce(f32::max)?;
         let width = (LEGEND_SAMPLE_LENGTH + LEGEND_TEXT_GAP + label_width + 24.0)
-            .min(plot.width() - 10.0)
+            .min(limit)
             .max(1.0);
         let marker_height = rows
             .iter()
@@ -977,9 +999,28 @@ impl<'a> Chart<'a> {
             })
             .fold(0.0_f32, f32::max);
         let row = self.font.height(pixels).max(12.0).max(marker_height) + 5.0;
+        Some([width, row])
+    }
+
+    fn draw_legend(
+        &self,
+        target: &mut FrameTarget,
+        plot: Rect,
+        domain: [f64; 4],
+        pixels: f32,
+        device_transform: Transform,
+    ) -> Result<(), &'static str> {
+        let rows = self.legend_rows(pixels);
+        let limit = if self.options.legend_position == LegendPosition::OutsideRight {
+            self.options.width as f32 * 0.4
+        } else {
+            plot.width() - 10.0
+        };
+        let Some([width, row]) = self.legend_size(&rows, pixels, limit) else {
+            return Ok(());
+        };
         let height = row * rows.len() as f32 + 8.0;
-        let x = plot.right() - width - 8.0;
-        let y = plot.top() + 8.0;
+        let [x, y] = self.legend_origin(plot, domain, [width, height]);
         let scale = f64::from(device_transform.sx);
         match target {
             FrameTarget::Raster(image) => {
@@ -1536,6 +1577,8 @@ fn grid_segment(plot: Rect, offset: f64, vertical: bool) -> ([f64; 2], [f64; 2])
     }
 }
 
+mod legend;
+pub use legend::LegendPosition;
 #[allow(clippy::too_many_arguments)]
 mod raster;
 use raster::*;

@@ -1,4 +1,6 @@
 use carbonplot_core::main_plot::series_color;
+#[cfg(windows)]
+use carbonplot_headless_2d::LegendPosition;
 use carbonplot_headless_2d::{
     encode_png, encode_png_uncompressed, Chart, ChartOptions, ChartSeries, MarkerStyle,
 };
@@ -171,12 +173,22 @@ fn benchmark(
     Ok(())
 }
 
+/// An automatic legend would jump between corners while the view moves.
+#[cfg(windows)]
+fn window_options(file: &Path) -> Result<ChartOptions, Box<dyn Error>> {
+    let mut options: ChartOptions = serde_json::from_slice(&fs::read(file)?)?;
+    if options.legend_position == LegendPosition::Auto {
+        options.legend_position = LegendPosition::TopRight;
+    }
+    Ok(options)
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<_> = env::args_os().skip(1).collect();
     #[cfg(windows)]
     if let [mode, options, manifest, font] = args.as_slice() {
         if mode == "window" {
-            let options: ChartOptions = serde_json::from_slice(&fs::read(options)?)?;
+            let options = window_options(Path::new(options))?;
             let series = read_series(Path::new(manifest))?;
             let font = fs::read(font)?;
             return window::run(series_chart(&series, &font, &options)?, &options)
@@ -186,7 +198,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     #[cfg(windows)]
     if let [mode, options, x, y, font] = args.as_slice() {
         if mode == "window" {
-            let options: ChartOptions = serde_json::from_slice(&fs::read(options)?)?;
+            let options = window_options(Path::new(options))?;
             let x = read_column(Path::new(x))?;
             let y = read_column(Path::new(y))?;
             let font = fs::read(font)?;

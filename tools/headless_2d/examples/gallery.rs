@@ -1,7 +1,7 @@
 //! Every chart family in one figure: `gallery <font.ttf> <output directory>`.
 use carbonplot_core::{field::FieldRequest, main_plot::*};
 use carbonplot_headless_2d::{
-    encode_png, Chart, ChartOptions, FieldOptions, FieldStyle, MarkerStyle, Panels,
+    encode_png, Chart, ChartOptions, FieldOptions, FieldStyle, LegendPosition, MarkerStyle, Panels,
 };
 use std::{env, error::Error, fs, path::PathBuf};
 
@@ -139,7 +139,12 @@ fn main() -> Result<(), Box<dyn Error>> {
         ),
     ] {
         let plot = PlotRequest { config, entries }.prepare()?;
-        charts.push(Chart::from_plot(&plot, &font, &options(x, y))?);
+        let mut options = options(x, y);
+        if entries.len() == lines.len() {
+            // Five offset waves leave no free corner.
+            options.legend_position = LegendPosition::OutsideRight;
+        }
+        charts.push(Chart::from_plot(&plot, &font, &options)?);
     }
     for (title, style) in [
         ("Heatmap", FieldStyle::Heatmap),

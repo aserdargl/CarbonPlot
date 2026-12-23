@@ -16,6 +16,7 @@ fn benches(c: &mut Criterion) {
         group.throughput(Throughput::Elements(count as u64));
         for (name, kind) in [
             ("line", PlotKind::Line),
+            ("bar", PlotKind::Bar),
             ("fit", PlotKind::ScatterFit),
             ("box", PlotKind::Box),
             ("histogram", PlotKind::Histogram),

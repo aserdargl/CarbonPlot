@@ -383,7 +383,7 @@ fn main() -> Result<()> {
     let chart = args.output.join("chart.json");
     fs::write(
         &chart,
-        serde_json::to_vec_pretty(&json!({"legend":"Sample"}))?,
+        serde_json::to_vec_pretty(&json!({"legend":"Sample","legend_position":"top_right"}))?,
     )?;
     let baseline = BASELINE
         .iter()

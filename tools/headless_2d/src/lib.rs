@@ -16,7 +16,7 @@ mod markers;
 mod text;
 mod vector;
 
-pub use chart::{Chart, ChartOptions, ChartSeries};
+pub use chart::{Chart, ChartOptions, ChartSeries, LegendPosition};
 pub use markers::{MarkerShape, MarkerStyle};
 
 use carbonplot_core::paint::mapped;

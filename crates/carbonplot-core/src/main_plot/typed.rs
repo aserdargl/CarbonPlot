@@ -296,7 +296,12 @@ impl<'a> PlotRequest<'a> {
         Ok(match kind {
             PlotKind::Line | PlotKind::Scatter | PlotKind::LineMarkers => SeriesGeometry::Samples,
             PlotKind::Bar => SeriesGeometry::Bar {
-                width: super::column_width(entry.x.iter().copied().filter(|v| v.is_finite())),
+                // Rejecting requests are already finite and need no filter.
+                width: if gaps {
+                    super::column_width(entry.x.iter().copied().filter(|v| v.is_finite()))
+                } else {
+                    super::column_width(entry.x.iter().copied())
+                },
             },
             PlotKind::ScatterFit => {
                 let fit = if gaps {

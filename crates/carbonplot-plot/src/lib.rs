@@ -7,7 +7,7 @@ use carbonplot_core::{
     },
 };
 use carbonplot_headless_2d::{
-    encode_png_to, Chart, ChartOptions, FieldOptions, FieldStyle, Panels,
+    encode_png_to, Chart, ChartOptions, FieldOptions, FieldStyle, LegendPosition, Panels,
 };
 use numpy::{PyArray1, PyArray2, PyArrayMethods, PyUntypedArrayMethods};
 use pyo3::{
@@ -57,6 +57,19 @@ fn parse_scale(text: &str) -> PyResult<AxisScale> {
         "log" => Ok(AxisScale::Log10),
         _ => Err(invalid(format!("Unknown axis scale {text:?}"))),
     }
+}
+
+fn parse_legend(text: &str) -> PyResult<LegendPosition> {
+    Ok(match text {
+        "auto" => LegendPosition::Auto,
+        "top_right" => LegendPosition::TopRight,
+        "top_left" => LegendPosition::TopLeft,
+        "bottom_right" => LegendPosition::BottomRight,
+        "bottom_left" => LegendPosition::BottomLeft,
+        "outside_right" => LegendPosition::OutsideRight,
+        "hidden" => LegendPosition::Hidden,
+        _ => return Err(invalid(format!("Unknown legend position {text:?}"))),
+    })
 }
 
 /// The first readable common sans-serif font.
@@ -313,7 +326,7 @@ fn chart_options(title: &str, x_label: &str, y_label: &str, size: [u32; 2]) -> C
 }
 
 #[pyfunction]
-#[pyo3(signature = (x, y, *, kind="line", name="", color=None, line_width=None, x_err=None, y_err=None, title="", x_label="", y_label="", x_scale="linear", y_scale="linear", size=[960, 600], font=None))]
+#[pyo3(signature = (x, y, *, kind="line", name="", color=None, line_width=None, x_err=None, y_err=None, title="", x_label="", y_label="", x_scale="linear", y_scale="linear", legend="auto", size=[960, 600], font=None))]
 fn plot(
     x: &Bound<'_, PyAny>,
     y: &Bound<'_, PyAny>,
@@ -328,6 +341,7 @@ fn plot(
     y_label: &str,
     x_scale: &str,
     y_scale: &str,
+    legend: &str,
     size: [u32; 2],
     font: Option<PathBuf>,
 ) -> PyResult<Figure> {
@@ -344,11 +358,13 @@ fn plot(
         scales: [parse_scale(x_scale)?, parse_scale(y_scale)?],
         series: vec![read_series(x, y, name, color, line_width, x_err, y_err)?],
     };
-    Figure::single(content, chart_options(title, x_label, y_label, size), font)
+    let mut options = chart_options(title, x_label, y_label, size);
+    options.legend_position = parse_legend(legend)?;
+    Figure::single(content, options, font)
 }
 
 #[pyfunction]
-#[pyo3(signature = (groups, *, kind="box", title="", x_label="", y_label="", x_scale="linear", y_scale="linear", size=[960, 600], font=None))]
+#[pyo3(signature = (groups, *, kind="box", title="", x_label="", y_label="", x_scale="linear", y_scale="linear", legend="auto", size=[960, 600], font=None))]
 fn summary(
     groups: &Bound<'_, PyAny>,
     kind: &str,
@@ -357,6 +373,7 @@ fn summary(
     y_label: &str,
     x_scale: &str,
     y_scale: &str,
+    legend: &str,
     size: [u32; 2],
     font: Option<PathBuf>,
 ) -> PyResult<Figure> {
@@ -385,7 +402,9 @@ fn summary(
         scales: [parse_scale(x_scale)?, parse_scale(y_scale)?],
         series,
     };
-    Figure::single(content, chart_options(title, x_label, y_label, size), font)
+    let mut options = chart_options(title, x_label, y_label, size);
+    options.legend_position = parse_legend(legend)?;
+    Figure::single(content, options, font)
 }
 
 fn field(
