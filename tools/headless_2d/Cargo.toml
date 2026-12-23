@@ -10,10 +10,12 @@ default-run = "carbonplot-render-2d"
 
 [lib]
 crate-type = ["rlib", "cdylib"]
+bench = false
 
 [[bin]]
 name = "carbonplot-render-2d"
 path = "src/main.rs"
+bench = false
 
 [dependencies]
 carbonplot-core = { path = "../../crates/carbonplot-core" }
@@ -26,6 +28,13 @@ serde_json = { version = "1", features = ["float_roundtrip"] }
 sha2 = "0.10"
 tiny-skia = { version = "=0.11.4", default-features = false, features = ["std", "simd"] }
 zeno = "=0.3.3"
+
+[dev-dependencies]
+criterion = { version = "0.7", default-features = false }
+
+[[bench]]
+name = "render"
+harness = false
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "=0.61.2", features = [

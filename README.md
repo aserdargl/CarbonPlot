@@ -41,9 +41,11 @@ fn main() -> carbonplot_core::Result<()> {
 
 The printed JSON has `supported: true`. Look at `result.main_scene` for the Cartesian geometry, `result.analysis.series` for the source points and `result.recipe` for chart settings. Use a unique series ID even when display names match. To compare two sensors, add another entry with its own ID and paired X and Y arrays.
 
-## Borrow numeric columns in the development checkout
+## Borrow numeric columns
 
-Run `cargo run --locked -p carbonplot-core --example science`. The [typed example](crates/carbonplot-core/examples/science.rs) borrows finite X and Y slices for plotting and linear regression. Use `Chart::from_plot` in the renderer to draw the prepared data directly. Use `PlotRequest::snapshot` when you need JSON inspection records. Version 0.2.0 adds `PlotKind::Bar` and `PlotKind::ScatterFit` to this API. The tagged 0.1.0 example predates the borrowed API.
+Run `cargo run --locked -p carbonplot-core --example science`. The [typed example](crates/carbonplot-core/examples/science.rs) borrows X and Y slices for plotting and linear regression. Use `Chart::from_plot` in the renderer to draw the prepared data directly. Use `PlotRequest::snapshot` when you need JSON inspection records.
+
+Version 0.2.0 covers line, scatter, line with markers, bar and scatter with fit. The development checkout adds box, violin, histogram and mean charts, per-series colors, error bars, logarithmic axes and optional gaps for missing values. The [changelog](CHANGELOG.md) lists what is not released yet.
 
 See [architecture](ARCHITECTURE.md) for the optional unit catalog, NumPy path and migration notes. [Contributing](CONTRIBUTING.md) covers tests and examples.
 
@@ -54,18 +56,35 @@ See [architecture](ARCHITECTURE.md) for the optional unit catalog, NumPy path an
 | Prepare a chart | [main_plot](crates/carbonplot-core/src/main_plot.rs) | Scene preparation, bounds, marker styling and reframing |
 | Build interactive views | [layout](crates/carbonplot-core/src/layout) and [navigation](crates/carbonplot-core/src/navigation.rs) | Retained series, panel grids, linked axes, box zoom and point picking |
 | Inspect measurements | [science](crates/carbonplot-core/src/science) and [uncertainty](crates/carbonplot-core/src/uncertainty.rs) | Replicate statistics, confidence intervals, fit overlays and error bars |
+| Grid heatmaps and contours | [field](crates/carbonplot-core/src/field.rs) | Cell edges, value range, filled bands and contour lines from borrowed arrays |
 | Display fields and surfaces | [paint](crates/carbonplot-core/src/paint) and [Scene3D](crates/carbonplot-core/src/scene3d/api.rs) | Heatmap cells, contour geometry, camera changes, raster frames and depth-aware picking |
 | Connect a spreadsheet | [workbook](crates/carbonplot-core/src/workbook) | Ranges, series bindings, sheet state and batch edits |
 
 ## Render a figure without a window
 
-The separate [experimental 2D renderer](tools/headless_2d) draws linear XY charts directly from numeric columns. Supply a local TrueType font and an output directory. From the repository root run
+![Eight panels: lines with a gap, error bars on logarithmic axes, box, violin, mean with standard deviation, histogram, heatmap and contour](docs/gallery.png)
+
+The separate [experimental 2D renderer](tools/headless_2d) draws XY, statistical, heatmap and contour charts directly from numeric columns and combines them on one page. The [gallery example](tools/headless_2d/examples/gallery.rs) produces the figure above. Supply a local TrueType font and an output directory. From the repository root run
 
 ```sh
 cargo run --locked --manifest-path tools/headless_2d/Cargo.toml --example oscillations -- "/path/to/font.ttf" "./output"
 ```
 
 Replace the font path with a real file, for example `C:/Windows/Fonts/arial.ttf` on Windows. The example writes `oscillations.png`, `oscillations.svg` and `oscillations.pdf`. Text in the vector files is stored as glyph outlines. The renderer covers a subset of the core's chart types.
+
+## Draw from Python
+
+The [carbonplot package](crates/carbonplot-plot) is in the development checkout and has no published wheel yet. With a Rust toolchain installed, build it from the repository root.
+
+```sh
+python -m pip install ./crates/carbonplot-plot
+```
+
+```python
+import carbonplot as cp
+
+cp.plot([0, 1, 2], [0, 1, 4], title="Squares").save("squares.png")
+```
 
 ## Integration and testing
 

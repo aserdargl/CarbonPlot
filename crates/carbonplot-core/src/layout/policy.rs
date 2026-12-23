@@ -107,8 +107,6 @@ impl LayoutCore {
             transforms,
         )
     }
-    // Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_layout.rs:918-951
-    // Source file SHA-256: 1371d783abdd235b11bbfac147aa8d9be01511e73b42c1a75e2f270818d06e35
     pub fn validate_3d_state_json(&self, state_json: &str) -> Result<String> {
         let value: Value = serde_json::from_str(state_json).map_err(|e| message(e.to_string()))?;
         Ok(crate::scene3d::validate_view(value)
@@ -167,8 +165,6 @@ impl LayoutCore {
         Ok(crate::coordinates::series_identity(graph, &series))
     }
 
-    // Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_layout.rs:1085-1144
-    // Source file SHA-256: 1371d783abdd235b11bbfac147aa8d9be01511e73b42c1a75e2f270818d06e35
     pub fn main_plot_screen_key(
         &self,
         state_json: &str,
@@ -320,8 +316,6 @@ impl LayoutCore {
                 .unwrap_or(0) as usize,
         ))
     }
-    // Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_layout.rs:1268-1651
-    // Source file SHA-256: 1371d783abdd235b11bbfac147aa8d9be01511e73b42c1a75e2f270818d06e35
     pub fn main_plot_snapshot_json(&mut self, request_json: &str) -> Result<String> {
         let request: Value =
             serde_json::from_str(request_json).map_err(|e| message(e.to_string()))?;

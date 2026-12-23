@@ -1,5 +1,3 @@
-// Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_gpu3d.rs:1-68
-// Source file SHA-256: 7efa13f0aea8bb488290ed8df603f2c08d342a1f5bf15fe72c06f82328d9abcc
 // Binary GPU presentation of the retained CPU scene. Scientific values stay f64.
 use super::*;
 

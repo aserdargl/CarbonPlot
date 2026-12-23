@@ -1,6 +1,4 @@
 use super::*;
-// Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_3d.rs:806-1180
-// Source file SHA-256: 1c2afd39ec45302f2afd3b32a011c7d57a809fe441df4235bf7f8291b0c7bb96
 pub(super) fn weights(p: [f64; 2], a: [f64; 4], b: [f64; 4], c: [f64; 4]) -> Option<[f64; 3]> {
     let d = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1]);
     if d.abs() < 1e-12 {

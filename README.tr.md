@@ -41,9 +41,11 @@ fn main() -> carbonplot_core::Result<()> {
 
 JSON çıktısında `supported` değeri `true` olur. Kartezyen grafik geometrisini `result.main_scene`, ölçüm noktalarını `result.analysis.series`, grafik ayarlarını ise `result.recipe` altında görebilirsiniz. İkinci bir sensörü karşılaştırmak için `entries` dizisine kendi X ve Y değerleriyle yeni bir seri ekleyin. Görünen adlar aynı olsa bile her seriye ayrı bir kimlik verin.
 
-## Geliştirme sürümünde tip güvenli XY verisi
+## Tip güvenli sayısal veri
 
-Depo kökünde `cargo run --locked -p carbonplot-core --example science` komutunu çalıştırın. [Örnek](crates/carbonplot-core/examples/science.rs), sonlu X ve Y değerlerini `&[f64]` olarak alır. `Chart::from_plot` veriyi doğrudan çizer. Nokta ayrıntılarını JSON olarak almak için `PlotRequest::snapshot` kullanın. 0.2.0 sürümünde bu API ile `PlotKind::Bar` ve `PlotKind::ScatterFit` kullanılabilir. Yukarıdaki 0.1.0 etiketi bu API’leri içermez.
+Depo kökünde `cargo run --locked -p carbonplot-core --example science` komutunu çalıştırın. [Örnek](crates/carbonplot-core/examples/science.rs), X ve Y değerlerini `&[f64]` olarak alır. `Chart::from_plot` veriyi doğrudan çizer. Nokta ayrıntılarını JSON olarak almak için `PlotRequest::snapshot` kullanın.
+
+0.2.0 sürümü çizgi, nokta, işaretçili çizgi, çubuk ve doğru uydurmalı nokta grafiklerini kapsar. Geliştirme sürümü kutu, keman, histogram ve ortalama grafiklerini, seri başına rengi, hata çubuklarını, logaritmik eksenleri ve eksik değerlerde boşluk bırakmayı ekler. Henüz yayımlanmayan değişiklikler [değişiklik günlüğünde](CHANGELOG.md) listelenir.
 
 İsteğe bağlı birim kataloğu ve NumPy desteği [mimari belgesinde](ARCHITECTURE.md), örnek ve test komutları [katkı rehberinde](CONTRIBUTING.md) yer alır.
 
@@ -54,18 +56,35 @@ Depo kökünde `cargo run --locked -p carbonplot-core --example science` komutun
 | Grafik hazırlama | [main_plot](crates/carbonplot-core/src/main_plot.rs) | Grafik sınırları, sahne geometrisi, işaretçiler ve görünüm güncelleme |
 | Etkileşimli çizim | [layout](crates/carbonplot-core/src/layout) ve [navigation](crates/carbonplot-core/src/navigation.rs) | Çoklu paneller, bağlantılı eksenler, alan seçerek yakınlaştırma ve nokta seçimi |
 | Ölçüm analizi | [science](crates/carbonplot-core/src/science) ve [uncertainty](crates/carbonplot-core/src/uncertainty.rs) | Tekrarlı ölçümlerin istatistikleri, güven aralıkları, eğri uydurma ve hata çubukları |
+| Izgara verisi | [field](crates/carbonplot-core/src/field.rs) | Isı haritası hücreleri, değer aralığı, dolgulu kontur bantları ve eş değer eğrileri |
 | Alanlar ve yüzeyler | [paint](crates/carbonplot-core/src/paint) ve [Scene3D](crates/carbonplot-core/src/scene3d/api.rs) | Isı haritaları, eş değer eğrileri, kamera hareketleri, piksel görüntüsü ve derinliğe göre seçim |
 | Çalışma kitapları | [workbook](crates/carbonplot-core/src/workbook) | Hücre aralıkları, veri serileri, sayfa durumu ve toplu düzenleme |
 
 ## Pencere açmadan grafik üretme
 
-[Deneysel 2B çizim aracı](tools/headless_2d), doğrusal eksenli XY grafiklerini doğrudan sayısal sütunlardan çizer. Depo kökünde aşağıdaki komutu çalıştırırken yazı tipi yolunu bilgisayarınızdaki bir TrueType dosyasıyla değiştirin. Windows’ta `C:/Windows/Fonts/arial.ttf` kullanabilirsiniz.
+![Sekiz panel: boşluklu çizgiler, logaritmik eksenlerde hata çubukları, kutu, keman, ortalama ve standart sapma, histogram, ısı haritası ve kontur](docs/gallery.png)
+
+[Deneysel 2B çizim aracı](tools/headless_2d); XY, istatistik, ısı haritası ve kontur grafiklerini doğrudan sayısal sütunlardan çizer ve tek sayfada birleştirir. Yukarıdaki görseli [galeri örneği](tools/headless_2d/examples/gallery.rs) üretir. Depo kökünde aşağıdaki komutu çalıştırırken yazı tipi yolunu bilgisayarınızdaki bir TrueType dosyasıyla değiştirin. Windows’ta `C:/Windows/Fonts/arial.ttf` kullanabilirsiniz.
 
 ```sh
 cargo run --locked --manifest-path tools/headless_2d/Cargo.toml --example oscillations -- "/path/to/font.ttf" "./output"
 ```
 
 Örnek, çıktı klasörüne `oscillations.png`, `oscillations.svg` ve `oscillations.pdf` dosyalarını yazar. Vektör dosyalarında harfler eğrilerle temsil edilir. Bu araç çekirdekteki grafik türlerinin bir bölümünü destekler.
+
+## Python’dan çizim
+
+[carbonplot paketi](crates/carbonplot-plot) geliştirme sürümünde yer alır, hazır wheel dosyası henüz yayımlanmadı. Rust kuruluysa depo kökünden derleyebilirsiniz.
+
+```sh
+python -m pip install ./crates/carbonplot-plot
+```
+
+```python
+import carbonplot as cp
+
+cp.plot([0, 1, 2], [0, 1, 4], title="Kareler").save("kareler.png")
+```
 
 ## Entegrasyon ve testler
 

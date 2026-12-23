@@ -5,6 +5,7 @@ fn main() -> carbonplot_core::Result<()> {
         name: "Distance",
         x: &[0., 1., 2.],
         y: &[1., 3., 5.],
+        ..Default::default()
     };
     let request = PlotRequest {
         config: PlotConfig::default(),

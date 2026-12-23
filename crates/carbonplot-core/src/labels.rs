@@ -1,5 +1,3 @@
-// Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_labels.rs:1-117
-// Source file SHA-256: 283a777d3106a3f912d000e08beae04c4684d69bf2aac3cf74377800d1be1e6f
 //! Exact legacy label placement, with native screen-space marker lookup.
 use std::collections::{HashMap, HashSet};
 

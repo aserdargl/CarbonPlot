@@ -42,8 +42,6 @@ impl XyzSamples {
     }
 }
 #[derive(Clone, Debug)]
-// Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_transport.rs:14-32
-// Source file SHA-256: d62ef65d551f0a5fb6c221efa8d6ecfd63d3c278bce4675ce4f6246bbca46037
 pub struct OwnedPoints {
     points: Vec<(usize, [f64; 2])>,
     identities: Vec<Value>,

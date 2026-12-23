@@ -1,8 +1,6 @@
 #![allow(clippy::type_complexity, clippy::too_many_arguments)]
 use super::*;
 
-// Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_layout.rs:1015-1073,1147-1266
-// Source file SHA-256: 1371d783abdd235b11bbfac147aa8d9be01511e73b42c1a75e2f270818d06e35
 // Python fingerprint, conversion counters and Py<CarbonPlotPoints> stay in host.
 // Qt path encoding is replaced by the existing neutral paint elements boundary.
 

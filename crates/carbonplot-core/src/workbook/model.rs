@@ -1,5 +1,3 @@
-// Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_workbook.rs:3-309
-// Source file SHA-256: 5cd0d3f15faa284a5064593a5dec86844ca74ff09bfbb2dcee8a58234de76af6
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 

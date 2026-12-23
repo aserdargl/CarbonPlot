@@ -1,6 +1,6 @@
 # Qt-free CarbonPlot 2D prototype
 
-This experimental Rust tool renders linear XY charts directly to PNG. It takes the original numeric columns, semantic chart settings and a TrueType/OpenType font. CarbonPlot plans bounds, ticks and layout. Rustybuzz shapes the text, Skrifa applies TrueType hinting, and the Rust rasterizer paints the glyphs, legend, data, axes and grid. The renderer accepts no pre-rendered layers and uses no SVG parser, Python or Qt.
+This experimental Rust tool renders charts directly to PNG. It takes the original numeric columns, semantic chart settings and a TrueType/OpenType font. CarbonPlot plans bounds, ticks and layout. Rustybuzz shapes the text, Skrifa applies TrueType hinting, and the Rust rasterizer paints the glyphs, legend, data, axes and grid. The renderer accepts no pre-rendered layers and uses no SVG parser, Python or Qt.
 
 The glyph coverage algorithm is based in part on the work of the FreeType Team. [FreeType license](https://github.com/freetype/freetype/blob/VER-2-13-3/docs/FTL.TXT)
 
@@ -14,13 +14,17 @@ The chart renderer shares CarbonPlot’s hairline and wide-stroke implementation
 
 ## Workspace API
 
-Use `cargo test --locked -p carbonplot-headless-2d` from the root. The library provides three entry points alongside the linear CLI.
+Use `cargo test --locked -p carbonplot-headless-2d` from the root. The library provides these entry points alongside the linear CLI.
 
-- `Chart::from_plot` borrows a typed XY result. Series share the supplied style.
+- `Chart::from_plot` borrows a typed result of any `PlotKind`, including filled boxes, violins and histograms. A series without its own `SeriesStyle` takes the next color of `carbonplot_core::main_plot::SERIES_COLORS`. The first series uses `ChartOptions::color`. Scales, error bars and category labels come from the request.
+- `Chart::from_field` draws a `carbonplot_core::field::Field` as a heatmap or filled contours with a color bar.
+- `Panels::new` places several charts on one page and writes PNG, SVG or PDF.
 - `PreparedChart::scaled` transforms finite columns once. Choose `AxisScale::Linear`, `Log10` or `SymLog(threshold)` independently. Log inputs must be positive. Views and tick spacing use transformed coordinates. Labels show original units.
 - `PreparedChart::outlines` accepts a single-series core request for modes 3 through 7. It draws geometry outlines, including error segments. Polygon fills, marker caps, outlier markers and categorical labels are omitted.
 
-Call `.chart(font, &options)` on prepared data before PNG, SVG or PDF output. The portable `viewport` module provides drag and wheel calculations for GUI hosts. The bundled native viewer uses Win32.
+Call `.chart(font, &options)` on prepared data before PNG, SVG or PDF output. `encode_png` uses fast lossless compression. `encode_png_uncompressed` skips it when speed matters more than file size.
+
+Run `cargo bench -p carbonplot-headless-2d` to measure rendering. Set `CARBONPLOT_FONT` if the default font is missing. The portable `viewport` module provides drag and wheel calculations for GUI hosts. The bundled native viewer uses Win32.
 
 ## Build and reproduce
 
@@ -50,7 +54,7 @@ $inputs = "$out/1000000-data_x"
 
 Chart settings can specify `width`, `height`, `dots_per_meter`, `title`, `x_label`, `y_label`, `legend`, `bounds`, `color`, `background`, `line_width`, `antialias`, `grid` and `minor_grid`. Bounds are `[xmin, xmax, ymin, ymax]`. Omit them for data-driven limits. Colors are RGBA byte arrays. The data files are separate little-endian f64 columns. Nonfinite pairs break the line and source points stay in input order. Ordered X enables viewport clipping.
 
-For multiple series, pass a JSON manifest in place of the two column arguments. Column paths are relative to the manifest. Series render in manifest order and share automatic bounds. Each series may specify `legend`, `color` and `line_width`. Missing color and width use the chart settings.
+For multiple series, pass a JSON manifest in place of the two column arguments. Column paths are relative to the manifest. Series render in manifest order and share automatic bounds. Each series may specify `legend`, `color` and `line_width`. The first series falls back to the chart color and later ones to the automatic palette. A missing width uses the chart setting.
 
 Set `marker` to an object to draw markers with the line. Set `show_line` to `false` for a scatter series. A marker takes `shape` (`circle`, `square`, `diamond`, `triangle` or `pentagon`), `diameter` in logical pixels and an optional RGBA `outline` with `outline_width`. Provide these fields in the chart settings for the two-column command or on the corresponding entry in a series manifest. Markers match the series color and clip to the plot while legend samples stay visible.
 

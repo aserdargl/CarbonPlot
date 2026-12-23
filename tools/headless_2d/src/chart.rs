@@ -1,6 +1,7 @@
 use super::{
     blend_pixel,
     chart_line::draw_chart_line,
+    field::FieldLayer,
     premultiply, premultiply_with_opacity,
     text::{paint, Font, GlyphRun},
     vector::VectorPage,
@@ -8,7 +9,7 @@ use super::{
 };
 use carbonplot_core::{
     axes::main_grid_ticks,
-    main_plot::SeriesGeometry,
+    main_plot::{histogram_bar, series_color, AxisScale, PlotKind, PlotResult, SeriesGeometry},
     paint::{
         hairline::RasterImage,
         mapped,
@@ -35,6 +36,9 @@ const LEGEND_TEXT_GAP: f32 = 4.0;
 const AXIS_TITLE_GAP: f32 = 2.0;
 const LEGEND_TEXT: [u8; 4] = [17, 24, 39, 255];
 const WHITE: [u8; 4] = [255; 4];
+const ERROR_CAP: f64 = 3.5;
+const COLORBAR_GAP: f32 = 12.0;
+const COLORBAR_WIDTH: f32 = 13.0;
 
 /// Styling and view inputs. All positions are laid out from these values and the data.
 #[derive(Clone, Deserialize)]
@@ -94,53 +98,122 @@ pub struct ChartSeries<'a> {
 
 struct RetainedSeries<'a> {
     data: ChartSeries<'a>,
+    /// Columns on a nonlinear axis. The source columns are used otherwise.
+    display: Option<[Vec<f64>; 2]>,
+    errors: Vec<ErrorBar>,
     ordered: bool,
     has_samples: bool,
     marker_path: Option<Path>,
     geometry: SeriesGeometry,
 }
 
-/// A linear XY chart with one coordinate system for all retained series.
+impl RetainedSeries<'_> {
+    fn columns(&self) -> [&[f64]; 2] {
+        match &self.display {
+            Some([x, y]) => [x, y],
+            None => [self.data.x, self.data.y],
+        }
+    }
+}
+
+/// Extent of one error bar along `axis`, in display coordinates.
+pub(crate) struct ErrorBar {
+    pub center: [f64; 2],
+    pub axis: usize,
+    pub ends: [f64; 2],
+}
+
+/// One chart with a single coordinate system for all retained series.
 pub struct Chart<'a> {
     series: Vec<RetainedSeries<'a>>,
     auto: [f64; 4],
     options: ChartOptions,
     font: Font<'a>,
     grid: Value,
-    pub(crate) scales: [crate::AxisScale; 2],
+    pub(crate) scales: [AxisScale; 2],
+    categories: Option<Vec<String>>,
+    pub(crate) field: Option<FieldLayer>,
 }
 
 impl<'a> Chart<'a> {
     /// Retain the typed core plot's columns and bounds without a JSON snapshot.
-    /// Chart options supply the shared series style and optional view override.
+    ///
+    /// Series styles win over `options`. Without a style, the first series uses
+    /// `options.color` and later ones follow
+    /// [`SERIES_COLORS`](carbonplot_core::main_plot::SERIES_COLORS). View and
+    /// option bounds use transformed coordinates on nonlinear axes.
     pub fn from_plot(
-        plot: &carbonplot_core::main_plot::PlotResult<'a>,
+        plot: &PlotResult<'a>,
         font: &'a [u8],
         options: &ChartOptions,
     ) -> Result<Self, &'static str> {
-        use carbonplot_core::main_plot::PlotKind;
         let config = plot.request.config;
+        let kind = config.kind;
+        let scales = plot.scales();
+        let categories = plot.categories();
         let mut settings = options.clone();
         settings.title = config.title.to_owned();
-        settings.bounds.get_or_insert(plot.bounds);
-        let series = plot.request.entries.iter().map(|e| ChartSeries {
-            x: e.x,
-            y: e.y,
-            legend: (!e.name.is_empty()).then(|| e.name.to_owned()),
-            color: options.color,
-            line_width: options.line_width,
-            show_line: matches!(config.kind, PlotKind::Line | PlotKind::LineMarkers),
+        let entries = plot.request.entries;
+        let auto = padded_bounds(plot);
+        let series = entries.iter().enumerate().map(|(index, e)| ChartSeries {
+            x: if kind.is_summary() { &[] } else { e.x },
+            y: if kind.is_summary() { &[] } else { e.y },
+            legend: (categories.is_none() && !e.name.is_empty()).then(|| e.name.to_owned()),
+            color: e.style.color.unwrap_or(if index == 0 {
+                options.color
+            } else {
+                series_color(index)
+            }),
+            line_width: e.style.line_width.unwrap_or(options.line_width),
+            show_line: matches!(kind, PlotKind::Line | PlotKind::LineMarkers),
             marker: matches!(
-                config.kind,
+                kind,
                 PlotKind::Scatter | PlotKind::LineMarkers | PlotKind::ScatterFit
             )
             .then(|| options.marker.unwrap_or_default()),
         });
-        let mut chart = Self::from_series(series, font, &settings)?;
-        for (i, series) in chart.series.iter_mut().enumerate() {
+        let mut chart = Self::assemble(series, Some(auto), font, &settings)?;
+        for (i, (series, entry)) in chart.series.iter_mut().zip(entries).enumerate() {
             series.geometry = plot.geometry(i).clone();
+            if kind.is_summary() {
+                series.has_samples = !matches!(series.geometry, SeriesGeometry::Samples);
+                continue;
+            }
+            series.errors = error_bars(entry, scales);
+            if scales != [AxisScale::Linear; 2] {
+                let display = |scale: AxisScale, values: &[f64]| {
+                    let place = |&v: &f64| {
+                        if scale.accepts(v) {
+                            scale.transform(v)
+                        } else {
+                            f64::NAN
+                        }
+                    };
+                    values.iter().map(place).collect::<Vec<_>>()
+                };
+                let columns = [display(scales[0], entry.x), display(scales[1], entry.y)];
+                let (bounds, ordered) = source_bounds(&columns[0], &columns[1])?;
+                series.ordered = ordered;
+                series.has_samples = bounds.is_some();
+                series.display = Some(columns);
+                if let SeriesGeometry::Fit { x, y } = &mut series.geometry {
+                    *x = display(scales[0], x);
+                    *y = display(scales[1], y);
+                }
+            }
         }
+        chart.scales = scales;
+        chart.categories = categories.map(|names| names.into_iter().map(str::to_owned).collect());
         Ok(chart)
+    }
+
+    /// An empty frame over `auto` bounds, for layers that are not XY series.
+    pub(crate) fn frame(
+        auto: [f64; 4],
+        font: &'a [u8],
+        options: &ChartOptions,
+    ) -> Result<Self, &'static str> {
+        Self::assemble([], Some(auto), font, options)
     }
 
     pub fn new(
@@ -166,6 +239,15 @@ impl<'a> Chart<'a> {
 
     pub fn from_series(
         series: impl IntoIterator<Item = ChartSeries<'a>>,
+        font: &'a [u8],
+        options: &ChartOptions,
+    ) -> Result<Self, &'static str> {
+        Self::assemble(series, None, font, options)
+    }
+
+    fn assemble(
+        series: impl IntoIterator<Item = ChartSeries<'a>>,
+        known: Option<[f64; 4]>,
         font: &'a [u8],
         options: &ChartOptions,
     ) -> Result<Self, &'static str> {
@@ -203,10 +285,14 @@ impl<'a> Chart<'a> {
                 ordered,
                 has_samples: bounds.is_some(),
                 marker_path,
+                display: None,
+                errors: Vec::new(),
                 geometry: SeriesGeometry::Samples,
             });
         }
-        let mut auto = auto.ok_or("Chart needs at least one finite XY sample")?;
+        let mut auto = known
+            .or(auto)
+            .ok_or("Chart needs at least one finite XY sample")?;
         for axis in auto.as_chunks_mut::<2>().0 {
             if axis[0] == axis[1] {
                 let padding = axis[0].abs().max(1.0) * 0.05;
@@ -219,7 +305,9 @@ impl<'a> Chart<'a> {
             auto,
             options: options.clone(),
             font: Font::parse(font)?,
-            scales: [crate::AxisScale::Linear; 2],
+            scales: [AxisScale::Linear; 2],
+            categories: None,
+            field: None,
             grid: json!({"x_tick": 5, "x_grid_subdivisions": 2}),
         })
     }
@@ -300,7 +388,11 @@ impl<'a> Chart<'a> {
         self.vector_page(view)?.write_pdf(output, clip)
     }
 
-    fn vector_page(&self, view: Option<[f64; 4]>) -> io::Result<VectorPage> {
+    pub(crate) fn dots_per_meter(&self) -> u32 {
+        self.options.dots_per_meter
+    }
+
+    pub(crate) fn vector_page(&self, view: Option<[f64; 4]>) -> io::Result<VectorPage> {
         let mut target = FrameTarget::Vector(VectorPage::new(
             [self.options.width, self.options.height],
             self.options.dots_per_meter,
@@ -327,6 +419,52 @@ impl<'a> Chart<'a> {
         Ok(rect_bounds(plot))
     }
 
+    /// Major and minor tick positions of one axis in display coordinates.
+    fn ticks(&self, axis: usize, domain: [f64; 4], size: [f64; 2]) -> (Vec<f64>, Vec<f64>) {
+        let [low, high] = [domain[2 * axis], domain[2 * axis + 1]];
+        if let Some(names) = self.categories.as_ref().filter(|_| axis == 0) {
+            let inside = |index: &f64| (low..=high).contains(index);
+            let major = (0..names.len()).map(|index| index as f64).filter(inside);
+            return (major.collect(), Vec::new());
+        }
+        if self.scales[axis] == AxisScale::Log10 {
+            if let Some(ticks) = decade_ticks(low, high, size[axis]) {
+                return ticks;
+            }
+        }
+        let name = ["x", "y"][axis];
+        main_grid_ticks(&self.grid, name, low, high, size[0], size[1])
+    }
+
+    fn tick_run(&self, axis: usize, value: f64, pixels: f32, category_width: f32) -> GlyphRun {
+        match self.categories.as_ref().filter(|_| axis == 0) {
+            Some(names) => {
+                let name = names.get(value as usize).map_or("", String::as_str);
+                self.font
+                    .run(&self.ellipsize(name, pixels, category_width), pixels)
+            }
+            None => self.font.run(&self.scales[axis].label(value), pixels),
+        }
+    }
+
+    /// Shorten `name` with an ellipsis until it fits in `width` pixels.
+    fn ellipsize(&self, name: &str, pixels: f32, width: f32) -> String {
+        if self.font.run(name, pixels).width() <= width {
+            return name.to_owned();
+        }
+        let mut display = String::from('…');
+        let mut prefix_length = 0;
+        for character in name.chars() {
+            display.insert(prefix_length, character);
+            if self.font.run(&display, pixels).width() > width {
+                display.remove(prefix_length);
+                break;
+            }
+            prefix_length += character.len_utf8();
+        }
+        display
+    }
+
     fn layout(&self, domain: [f64; 4]) -> Result<(Rect, [f32; 4]), &'static str> {
         let options = &self.options;
         let pixels_per_point = (f64::from(options.dots_per_meter) * 0.0254).round() as f32 / 72.0;
@@ -342,20 +480,26 @@ impl<'a> Chart<'a> {
         let bottom = (tick_height + label_height + 23.0 + AXIS_TITLE_GAP).max(52.0);
         let width = options.width as f32;
         let height = options.height as f32;
-        let (y_ticks, _) = main_grid_ticks(
-            &self.grid,
-            "y",
-            domain[2],
-            domain[3],
-            f64::from(width - 90.0),
-            f64::from(height - top - bottom),
+        let (y_ticks, _) = self.ticks(
+            1,
+            domain,
+            [width - 90.0, height - top - bottom].map(f64::from),
         );
         let tick_width = y_ticks
             .iter()
             .map(|&v| self.font.run(&self.scales[1].label(v), tick_size).width())
             .fold(0.0_f32, f32::max);
         let left = (label_height + tick_width + 28.0 + AXIS_TITLE_GAP).max(68.0);
-        let plot = Rect::from_ltrb(left, top, width - 22.0, height - bottom)
+        let right = self.field.as_ref().map_or(22.0, |field| {
+            let ticks = self.colorbar_ticks(field, height - top - bottom);
+            let labels = ticks.iter().map(|&v| {
+                self.font
+                    .run(&AxisScale::Linear.label(v), tick_size)
+                    .width()
+            });
+            COLORBAR_GAP + COLORBAR_WIDTH + 14.0 + labels.fold(0.0_f32, f32::max)
+        });
+        let plot = Rect::from_ltrb(left, top, width - right, height - bottom)
             .ok_or("Chart is too small for axis labels")?;
         Ok((plot, [tick_size, label_size, tick_height, label_height]))
     }
@@ -412,23 +556,20 @@ impl<'a> Chart<'a> {
             );
         }
 
-        for (axis, start) in [("y", 2), ("x", 0)] {
-            let (major, _) = main_grid_ticks(
-                &self.grid,
-                axis,
-                domain[start],
-                domain[start + 1],
-                geometry[2],
-                geometry[3],
-            );
-            let vertical = axis == "x";
+        let size = [geometry[2], geometry[3]];
+        let category_width = self.categories.as_ref().map_or(0.0, |_| {
+            (geometry[2] / (domain[1] - domain[0])) as f32 - 6.0
+        });
+        for axis in [1, 0] {
+            let (major, _) = self.ticks(axis, domain, size);
+            let vertical = axis == 0;
             for value in major {
                 let [x, y] = if vertical {
                     position(value, domain[2])
                 } else {
                     position(domain[0], value)
                 };
-                if options.grid {
+                if options.grid && !(vertical && self.categories.is_some()) {
                     let (from, to) = grid_segment(plot, if vertical { x } else { y }, vertical);
                     target.stroke(
                         &[from[0], from[1], to[0], to[1]],
@@ -454,9 +595,7 @@ impl<'a> Chart<'a> {
                     None,
                     options.antialias,
                 )?;
-                let run = self
-                    .font
-                    .run(&self.scales[start / 2].label(value), tick_size);
+                let run = self.tick_run(axis, value, tick_size, category_width);
                 let text = if vertical {
                     [
                         x - f64::from(run.width()) * 0.5,
@@ -473,16 +612,9 @@ impl<'a> Chart<'a> {
         }
 
         if options.grid && options.minor_grid {
-            for (axis, start) in [("x", 0), ("y", 2)] {
-                let (_, minor) = main_grid_ticks(
-                    &self.grid,
-                    axis,
-                    domain[start],
-                    domain[start + 1],
-                    geometry[2],
-                    geometry[3],
-                );
-                let vertical = axis == "x";
+            for axis in [0, 1] {
+                let (_, minor) = self.ticks(axis, domain, size);
+                let vertical = axis == 0;
                 for value in minor {
                     let [x, y] = if vertical {
                         position(value, domain[2])
@@ -503,7 +635,16 @@ impl<'a> Chart<'a> {
             }
         }
 
-        if domain[2] < 0.0 && domain[3] > 0.0 {
+        if let Some(field) = &self.field {
+            field.paint(target, plot, domain, scale, options.antialias)?;
+        }
+
+        // Transformed zero is one on a logarithmic axis.
+        if self.field.is_none()
+            && self.scales[1] != AxisScale::Log10
+            && domain[2] < 0.0
+            && domain[3] > 0.0
+        {
             let [_, y] = position(domain[0], 0.0);
             target.stroke(
                 &[f64::from(plot.left()), y, f64::from(plot.right()), y],
@@ -517,32 +658,136 @@ impl<'a> Chart<'a> {
         }
 
         for series in self.series.iter().filter(|series| series.has_samples) {
+            let [xs, ys] = series.columns();
+            let color = series.data.color;
+            // Raw data to pixels. Values below a logarithmic axis reach its edge.
+            let place = |x: f64, y: f64| {
+                let display = [self.scales[0].transform(x), self.scales[1].transform(y)];
+                let floor = |v: f64, low: f64| if v == f64::NEG_INFINITY { low } else { v };
+                position(floor(display[0], domain[0]), floor(display[1], domain[2]))
+            };
+            let bar = |target: &mut FrameTarget, [x0, x1]: [f64; 2], y: f64, opacity: f32| {
+                let [left, zero] = place(x0, 0.);
+                let [right, top] = place(x1, y);
+                if let Some(rect) = Rect::from_ltrb(
+                    (left as f32).max(plot.left()),
+                    (top.min(zero) as f32).max(plot.top()),
+                    (right as f32).min(plot.right()),
+                    (top.max(zero) as f32).min(plot.bottom()),
+                ) {
+                    target.bar(rect, color, opacity, scale, options.antialias);
+                }
+            };
             let line = match &series.geometry {
                 SeriesGeometry::Bar { width } => {
                     for (&x, &y) in series.data.x.iter().zip(series.data.y) {
-                        let [left, zero] = position(x - width / 2., 0.);
-                        let [right, top] = position(x + width / 2., y);
-                        if let Some(rect) = Rect::from_ltrb(
-                            (left as f32).max(plot.left()),
-                            (top.min(zero) as f32).max(plot.top()),
-                            (right as f32).min(plot.right()),
-                            (top.max(zero) as f32).min(plot.bottom()),
-                        ) {
-                            target.bar(rect, series.data.color, scale, options.antialias);
+                        if self.scales[0].accepts(x) && self.scales[1].accepts(y) {
+                            bar(target, [x - width / 2., x + width / 2.], y, 0.8);
                         }
                     }
                     None
                 }
-                SeriesGeometry::Fit { x, y } if x.len() >= 2 => {
-                    Some((x.as_slice(), y.as_slice(), true))
+                SeriesGeometry::Histogram { edges, counts } => {
+                    // Overlapping distributions stay readable when translucent.
+                    let opacity = if self.series.len() > 1 { 0.5 } else { 0.8 };
+                    for (edge, &count) in edges.windows(2).zip(counts) {
+                        if count > 0 {
+                            bar(target, histogram_bar(edge), count as f64, opacity);
+                        }
+                    }
+                    None
                 }
-                _ if series.data.show_line => Some((series.data.x, series.data.y, series.ordered)),
+                SeriesGeometry::Mean {
+                    position,
+                    width,
+                    mean,
+                    deviation,
+                } => {
+                    let sides = [position - width / 2., position + width / 2.];
+                    bar(target, sides, *mean, 0.8);
+                    if let Some(sd) = deviation {
+                        let display = |v| self.scales[1].transform(v);
+                        let error = ErrorBar {
+                            center: [*position, display(*mean)],
+                            axis: 1,
+                            ends: [display(mean - sd), display(mean + sd)],
+                        };
+                        target.error_bars(&[error], domain, plot, FRAME, 1.2, scale, options)?;
+                    }
+                    None
+                }
+                SeriesGeometry::Distribution {
+                    outline,
+                    segments,
+                    position,
+                    outliers,
+                } => {
+                    let ring: Vec<_> = outline.iter().map(|&[x, y]| place(x, y)).collect();
+                    let [r, g, b, a] = color;
+                    let alpha = (f32::from(a) * 0.5).round() as u8;
+                    if let Some(path) = polygon_path(&ring) {
+                        target.fill(&path, [r, g, b, alpha], plot, scale, options.antialias);
+                    }
+                    let width = f64::from(series.data.line_width).max(1.2);
+                    let ring: Vec<_> = ring.into_iter().flatten().collect();
+                    let clip = Some(plot);
+                    if ring.len() >= 4 {
+                        target.stroke(&ring, color, width, scale, None, clip, options.antialias)?;
+                    }
+                    for &[from, to] in segments {
+                        let [from, to] = [from, to].map(|[x, y]| place(x, y));
+                        // The rasterizer expects increasing coordinates.
+                        let line = [
+                            from[0].min(to[0]),
+                            from[1].min(to[1]),
+                            from[0].max(to[0]),
+                            from[1].max(to[1]),
+                        ];
+                        target.stroke(&line, color, width, scale, None, clip, options.antialias)?;
+                    }
+                    let marker = MarkerStyle {
+                        diameter: 6.0,
+                        ..options.marker.unwrap_or_default()
+                    };
+                    let path = marker.path().ok_or("Invalid marker dimensions")?;
+                    target.markers(
+                        outliers
+                            .iter()
+                            .map(|&y| place(*position, y).map(|v| v as f32)),
+                        &path,
+                        marker,
+                        color,
+                        clip,
+                        scale,
+                        options.antialias,
+                    )?;
+                    None
+                }
+                SeriesGeometry::Fit { x, y } if x.len() >= 2 => {
+                    Some((x.as_slice(), y.as_slice(), x.iter().all(|v| v.is_finite())))
+                }
+                _ if series.data.show_line => Some((xs, ys, series.ordered)),
                 _ => None,
             };
-            if let Some((xs, ys, ordered)) = line {
+            // A bar keeps its error marks visible in the frame color.
+            let error_color = match series.geometry {
+                SeriesGeometry::Bar { .. } => FRAME,
+                _ => color,
+            };
+            let error_width = f64::from(series.data.line_width).max(1.2);
+            target.error_bars(
+                &series.errors,
+                domain,
+                plot,
+                error_color,
+                error_width,
+                scale,
+                options,
+            )?;
+            if let Some((line_x, line_y, ordered)) = line {
                 target.data_line(
-                    xs,
-                    ys,
+                    line_x,
+                    line_y,
                     LineView {
                         domain,
                         plot: geometry,
@@ -562,18 +807,13 @@ impl<'a> Chart<'a> {
                 )?;
             }
             if let (Some(marker), Some(path)) = (series.data.marker, &series.marker_path) {
-                let points = series
-                    .data
-                    .x
-                    .iter()
-                    .zip(series.data.y)
-                    .filter_map(|(&x, &y)| {
-                        if !x.is_finite() || !y.is_finite() {
-                            return None;
-                        }
-                        let [px, py] = position(x, y).map(|value| value as f32);
-                        (px.is_finite() && py.is_finite()).then_some([px, py])
-                    });
+                let points = xs.iter().zip(ys).filter_map(|(&x, &y)| {
+                    if !x.is_finite() || !y.is_finite() {
+                        return None;
+                    }
+                    let [px, py] = position(x, y).map(|value| value as f32);
+                    (px.is_finite() && py.is_finite()).then_some([px, py])
+                });
                 target.markers(
                     points,
                     path,
@@ -606,6 +846,9 @@ impl<'a> Chart<'a> {
             None,
             options.antialias,
         )?;
+        if let Some(field) = &self.field {
+            self.draw_colorbar(target, field, plot, tick_size, scale)?;
+        }
 
         let x_title = self.font.run(&options.x_label, label_size);
         target.text(
@@ -642,6 +885,61 @@ impl<'a> Chart<'a> {
         );
         self.draw_legend(target, plot, label_size, device_transform)?;
         Ok(())
+    }
+
+    fn colorbar_ticks(&self, field: &FieldLayer, height: f32) -> Vec<f64> {
+        let [low, high] = field.limits();
+        let height = f64::from(height.max(1.0));
+        let (ticks, _) = main_grid_ticks(&self.grid, "y", low, high, height, height);
+        ticks
+    }
+
+    fn draw_colorbar(
+        &self,
+        target: &mut FrameTarget,
+        field: &FieldLayer,
+        plot: Rect,
+        tick_size: f32,
+        scale: f32,
+    ) -> Result<(), &'static str> {
+        let left = plot.right() + COLORBAR_GAP;
+        let bar = Rect::from_xywh(left, plot.top(), COLORBAR_WIDTH, plot.height())
+            .ok_or("Chart is too small for a color bar")?;
+        field.paint_colorbar(target, bar, scale);
+        let [low, high] = field.limits();
+        let baseline = self.font.baseline_offset(tick_size);
+        for value in self.colorbar_ticks(field, plot.height()) {
+            let fraction = ((value - low) / (high - low)) as f32;
+            let y = f64::from(bar.bottom() - fraction * bar.height());
+            let right = f64::from(bar.right());
+            target.stroke(
+                &[right, y, right + 4.0, y],
+                FRAME,
+                1.0,
+                scale,
+                None,
+                None,
+                self.options.antialias,
+            )?;
+            let run = self.font.run(&AxisScale::Linear.label(value), tick_size);
+            target.text(
+                &self.font,
+                &run,
+                [right + 7.0, y + f64::from(baseline)],
+                FRAME,
+                Transform::from_scale(scale, scale),
+            );
+        }
+        let [l, t, r, b] = [bar.left(), bar.top(), bar.right(), bar.bottom()].map(f64::from);
+        target.stroke(
+            &[l, t, r, t, r, b, l, b, l, t],
+            FRAME,
+            1.0,
+            scale,
+            None,
+            None,
+            self.options.antialias,
+        )
     }
 
     fn draw_legend(
@@ -717,13 +1015,16 @@ impl<'a> Chart<'a> {
             }
         }
         let text_width = (width - 12.0 - LEGEND_SAMPLE_LENGTH - LEGEND_TEXT_GAP).max(10.0);
-        for (index, (name, name_width, series)) in rows.into_iter().enumerate() {
+        for (index, (name, _, series)) in rows.into_iter().enumerate() {
             let row_top = y + 4.0 + index as f32 * row;
             let center = row_top + row * 0.5;
             let color = series.data.color;
-            if matches!(series.geometry, SeriesGeometry::Bar { .. }) {
+            if matches!(
+                series.geometry,
+                SeriesGeometry::Bar { .. } | SeriesGeometry::Histogram { .. }
+            ) {
                 if let Some(rect) = Rect::from_xywh(x + 6., center - 3., LEGEND_SAMPLE_LENGTH, 6.) {
-                    target.bar(rect, color, scale as f32, true);
+                    target.bar(rect, color, 0.8, scale as f32, true);
                 }
             } else if series.data.show_line || matches!(series.geometry, SeriesGeometry::Fit { .. })
             {
@@ -761,20 +1062,7 @@ impl<'a> Chart<'a> {
                     self.options.antialias,
                 )?;
             }
-            let mut display = name.to_owned();
-            if name_width > text_width {
-                display.clear();
-                display.push('…');
-                let mut prefix_length = 0;
-                for character in name.chars() {
-                    display.insert(prefix_length, character);
-                    if self.font.run(&display, pixels).width() > text_width {
-                        display.remove(prefix_length);
-                        break;
-                    }
-                    prefix_length += character.len_utf8();
-                }
-            }
+            let display = self.ellipsize(name, pixels, text_width);
             let display = self.font.design_run(&display, pixels);
             target.text(
                 &self.font,
@@ -792,18 +1080,138 @@ impl<'a> Chart<'a> {
     }
 }
 
-fn rect_bounds(rect: Rect) -> [f64; 4] {
+pub(crate) fn rect_bounds(rect: Rect) -> [f64; 4] {
     [rect.left(), rect.top(), rect.width(), rect.height()].map(f64::from)
 }
 
-enum FrameTarget {
+pub(crate) enum FrameTarget {
     Raster(Pixmap),
     Vector(VectorPage),
 }
 
 impl FrameTarget {
-    fn bar(&mut self, rect: Rect, [r, g, b, a]: [u8; 4], scale: f32, antialias: bool) {
-        let alpha = (f32::from(a) * 0.8).round() as u8;
+    /// Fill a path given in logical pixels.
+    pub(crate) fn fill(
+        &mut self,
+        path: &Path,
+        color: [u8; 4],
+        clip: Rect,
+        scale: f32,
+        antialias: bool,
+    ) {
+        match self {
+            Self::Raster(image) => {
+                let Some(mut mask) = Mask::new(image.width(), image.height()) else {
+                    return;
+                };
+                let transform = Transform::from_scale(scale, scale);
+                mask.fill_path(
+                    &PathBuilder::from_rect(clip),
+                    FillRule::Winding,
+                    antialias,
+                    transform,
+                );
+                let mut brush = paint(color);
+                brush.anti_alias = antialias;
+                image.fill_path(path, &brush, FillRule::Winding, transform, Some(&mask));
+            }
+            Self::Vector(page) => page.fill_clipped(path.clone(), color, Some(clip)),
+        }
+    }
+
+    /// Stroke a path given in logical pixels.
+    pub(crate) fn stroke_path(
+        &mut self,
+        path: Path,
+        color: [u8; 4],
+        width: f32,
+        clip: Rect,
+        scale: f32,
+        antialias: bool,
+    ) {
+        match self {
+            Self::Raster(image) => {
+                let Some(mut mask) = Mask::new(image.width(), image.height()) else {
+                    return;
+                };
+                let transform = Transform::from_scale(scale, scale);
+                let clip = PathBuilder::from_rect(clip);
+                mask.fill_path(&clip, FillRule::Winding, antialias, transform);
+                let mut brush = paint(color);
+                brush.anti_alias = antialias;
+                let stroke = Stroke {
+                    width,
+                    ..Stroke::default()
+                };
+                image.stroke_path(&path, &brush, &stroke, transform, Some(&mask));
+            }
+            Self::Vector(page) => page.stroke(path, color, f64::from(width), None, Some(clip)),
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn error_bars(
+        &mut self,
+        errors: &[ErrorBar],
+        domain: [f64; 4],
+        plot: Rect,
+        color: [u8; 4],
+        width: f64,
+        scale: f32,
+        options: &ChartOptions,
+    ) -> Result<(), &'static str> {
+        let geometry = rect_bounds(plot);
+        for error in errors {
+            let axis = error.axis;
+            let [low, high] = [domain[2 * axis], domain[2 * axis + 1]];
+            let across = error.center[1 - axis];
+            let limits = [domain[2 - 2 * axis], domain[3 - 2 * axis]];
+            if error.ends[1] < low
+                || error.ends[0] > high
+                || !(limits[0]..=limits[1]).contains(&across)
+            {
+                continue;
+            }
+            let pixel = |v: f64| {
+                let point = if axis == 0 { [v, across] } else { [across, v] };
+                mapped(point[0], point[1], domain, geometry)
+            };
+            let mut line = |a: [f64; 2], b: [f64; 2]| {
+                let points = [
+                    a[0].min(b[0]),
+                    a[1].min(b[1]),
+                    a[0].max(b[0]),
+                    a[1].max(b[1]),
+                ];
+                let clip = Some(plot);
+                self.stroke(&points, color, width, scale, None, clip, options.antialias)
+            };
+            line(
+                pixel(error.ends[0].max(low)),
+                pixel(error.ends[1].min(high)),
+            )?;
+            for end in error.ends {
+                // A cap marks a true end, not the edge of the view.
+                if (low..=high).contains(&end) {
+                    let (mut a, mut b) = (pixel(end), pixel(end));
+                    a[1 - axis] -= ERROR_CAP;
+                    b[1 - axis] += ERROR_CAP;
+                    line(a, b)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn bar(
+        &mut self,
+        rect: Rect,
+        [r, g, b, a]: [u8; 4],
+        opacity: f32,
+        scale: f32,
+        antialias: bool,
+    ) {
+        let alpha = (f32::from(a) * opacity).round() as u8;
         match self {
             Self::Raster(image) => {
                 let mut brush = tiny_skia::Paint {
@@ -910,7 +1318,7 @@ impl FrameTarget {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn stroke(
+    pub(crate) fn stroke(
         &mut self,
         points: &[f64],
         color: [u8; 4],
@@ -1005,6 +1413,115 @@ fn source_bounds(x: &[f64], y: &[f64]) -> Result<(Option<[f64; 4]>, bool), &'sta
     ))
 }
 
+/// Decade ticks with 2 to 9 multiples as minor ticks. Views under one decade
+/// return `None` unless they contain at least two 1-2-5 multiples.
+fn decade_ticks(low: f64, high: f64, pixels: f64) -> Option<(Vec<f64>, Vec<f64>)> {
+    let first = low.floor() as i64;
+    let last = high.ceil() as i64;
+    let multiples = |factors: &[f64]| -> Vec<f64> {
+        (first..=last)
+            .flat_map(|decade| factors.iter().map(move |f| decade as f64 + f.log10()))
+            .filter(|v| (low..=high).contains(v))
+            .collect()
+    };
+    if high - low < 1.0 {
+        let major = multiples(&[1., 2., 5.]);
+        return (major.len() >= 2).then_some((major, Vec::new()));
+    }
+    let most = (pixels / 45.0).max(2.0);
+    let step = ((high - low) / most).ceil().max(1.0) as i64;
+    let major = (first..=last)
+        .filter(|decade| decade.rem_euclid(step) == 0)
+        .map(|decade| decade as f64)
+        .filter(|v| (low..=high).contains(v))
+        .collect();
+    let minor = if step == 1 {
+        multiples(&[2., 3., 4., 5., 6., 7., 8., 9.])
+    } else {
+        Vec::new()
+    };
+    Some((major, minor))
+}
+
+/// Transformed bounds with room for markers, caps, outliers and bar tops at the
+/// edge. Plain lines keep the exact data limits.
+fn padded_bounds(plot: &PlotResult<'_>) -> [f64; 4] {
+    let scales = plot.scales();
+    let mut auto: [f64; 4] = std::array::from_fn(|i| scales[i / 2].transform(plot.bounds[i]));
+    let config = plot.request.config;
+    let entries = plot.request.entries;
+    let padded = match config.kind {
+        PlotKind::Scatter | PlotKind::LineMarkers | PlotKind::ScatterFit => [true; 2],
+        PlotKind::Histogram => [false, true],
+        kind if kind.is_categorical() => [false, true],
+        _ => [
+            entries.iter().any(|e| e.x_err.is_some()),
+            entries.iter().any(|e| e.y_err.is_some()),
+        ],
+    };
+    let on_baseline = matches!(
+        config.kind,
+        PlotKind::Bar | PlotKind::Histogram | PlotKind::MeanBar | PlotKind::MeanSd
+    );
+    for axis in (0..2).filter(|&axis| padded[axis]) {
+        let [low, high] = [auto[2 * axis], auto[2 * axis + 1]];
+        let padding = (high - low) * 0.04;
+        // Bars keep standing on their zero line or the logarithmic edge.
+        let pinned = axis == 1
+            && on_baseline
+            && (plot.bounds[2] == 0.0 || scales[1] == AxisScale::Log10 && config.kind.is_summary());
+        if !(pinned || config.zero_origin[axis] && plot.bounds[2 * axis] == 0.0) {
+            auto[2 * axis] = low - padding;
+        }
+        auto[2 * axis + 1] = high + padding;
+    }
+    auto
+}
+
+fn error_bars(
+    entry: &carbonplot_core::main_plot::SeriesEntry<'_>,
+    scales: [AxisScale; 2],
+) -> Vec<ErrorBar> {
+    if entry.x_err.is_none() && entry.y_err.is_none() {
+        return Vec::new();
+    }
+    let mut bars = Vec::new();
+    for (i, (&x, &y)) in entry.x.iter().zip(entry.y).enumerate() {
+        if !scales[0].accepts(x) || !scales[1].accepts(y) {
+            continue;
+        }
+        let center = [scales[0].transform(x), scales[1].transform(y)];
+        for (axis, (value, error)) in [x, y].into_iter().zip(entry.errors_at(i)).enumerate() {
+            if let Some(error) = error {
+                bars.push(ErrorBar {
+                    center,
+                    axis,
+                    ends: [value - error, value + error].map(|v| scales[axis].transform(v)),
+                });
+            }
+        }
+    }
+    bars
+}
+
+pub(crate) fn polygon_path(points: &[[f64; 2]]) -> Option<Path> {
+    let mut path = PathBuilder::new();
+    push_polygon(&mut path, points);
+    path.finish()
+}
+
+pub(crate) fn push_polygon(path: &mut PathBuilder, points: &[[f64; 2]]) {
+    for (index, point) in points.iter().enumerate() {
+        let [x, y] = point.map(|v| v as f32);
+        if index == 0 {
+            path.move_to(x, y);
+        } else {
+            path.line_to(x, y);
+        }
+    }
+    path.close();
+}
+
 fn grid_segment(plot: Rect, offset: f64, vertical: bool) -> ([f64; 2], [f64; 2]) {
     if vertical {
         (
@@ -1035,6 +1552,235 @@ mod tests {
         assert!(ordered);
         assert!(!source_bounds(&[9.0, 2.0], &[1.0, 2.0]).unwrap().1);
         assert!(source_bounds(&[0.0], &[f64::NAN]).unwrap().0.is_none());
+    }
+
+    #[test]
+    fn decade_ticks_cover_wide_narrow_and_tiny_views() {
+        let (major, minor) = decade_ticks(0.0, 3.0, 600.0).unwrap();
+        assert_eq!(major, [0.0, 1.0, 2.0, 3.0]);
+        assert_eq!(minor.len(), 24);
+        let (major, minor) = decade_ticks(0.0, 100.0, 450.0).unwrap();
+        assert_eq!((major.len(), minor.len()), (11, 0));
+        let (major, _) = decade_ticks(0.1, 0.9, 600.0).unwrap();
+        assert_eq!(major, [2_f64.log10(), 5_f64.log10()]);
+        assert!(decade_ticks(0.8, 0.9, 600.0).is_none());
+    }
+
+    #[cfg(windows)]
+    mod typed {
+        use super::*;
+        use carbonplot_core::{field::FieldRequest, main_plot::*};
+
+        fn font() -> Vec<u8> {
+            std::fs::read("C:/Windows/Fonts/arial.ttf").unwrap()
+        }
+
+        fn count(image: &Pixmap, color: [u8; 4]) -> usize {
+            let pixels = image.data().as_chunks::<4>().0;
+            pixels.iter().filter(|pixel| **pixel == color).count()
+        }
+
+        fn svg(chart: &Chart<'_>) -> String {
+            let mut svg = Vec::new();
+            chart.write_svg(&mut svg, None, None).unwrap();
+            let mut pdf = Vec::new();
+            chart.write_pdf(&mut pdf, None, None).unwrap();
+            assert!(pdf.starts_with(b"%PDF"));
+            String::from_utf8(svg).unwrap()
+        }
+
+        #[test]
+        fn series_use_their_style_or_distinct_automatic_colors() {
+            let font = font();
+            let entry = |y, style| SeriesEntry {
+                x: &[0., 1.],
+                y,
+                style,
+                ..Default::default()
+            };
+            let red = [220, 38, 38, 255];
+            let entries = [
+                entry(&[0., 0.], SeriesStyle::default()),
+                entry(&[1., 1.], SeriesStyle::default()),
+                entry(
+                    &[2., 2.],
+                    SeriesStyle {
+                        color: Some(red),
+                        line_width: Some(4.),
+                    },
+                ),
+            ];
+            let plot = PlotRequest {
+                config: PlotConfig::default(),
+                entries: &entries,
+            }
+            .prepare()
+            .unwrap();
+            let options = ChartOptions {
+                color: [1, 2, 3, 255],
+                line_width: 3.,
+                bounds: Some([0., 1., -1., 3.]),
+                ..Default::default()
+            };
+            let chart = Chart::from_plot(&plot, &font, &options).unwrap();
+            assert_eq!(chart.series[2].data.line_width, 4.);
+            let image = chart.render(None).unwrap();
+            for color in [options.color, series_color(1), red] {
+                assert!(count(&image, color) > 400, "{color:?}");
+            }
+        }
+
+        #[test]
+        fn every_summary_kind_fills_all_series_and_labels_categories() {
+            let font = font();
+            let entries = [
+                ("Alpha", &[1., 2., 3., 4., 30.][..]),
+                ("Beta", &[5., 6., 8., 9., 11.][..]),
+            ]
+            .map(|(name, y)| SeriesEntry {
+                id: name,
+                name,
+                y,
+                ..Default::default()
+            });
+            for kind in [
+                PlotKind::Box,
+                PlotKind::Violin,
+                PlotKind::Histogram,
+                PlotKind::MeanBar,
+                PlotKind::MeanSd,
+            ] {
+                let config = PlotConfig {
+                    kind,
+                    ..Default::default()
+                };
+                let plot = PlotRequest {
+                    config,
+                    entries: &entries,
+                }
+                .prepare()
+                .unwrap();
+                let chart = Chart::from_plot(&plot, &font, &ChartOptions::default()).unwrap();
+                let image = chart.render(None).unwrap();
+                let blank = chart.render(Some([90., 91., 90., 91.])).unwrap();
+                assert!(image.data() != blank.data(), "{kind:?}");
+                let svg = svg(&chart);
+                for index in 0..2 {
+                    let [r, g, b, _] = series_color(index);
+                    let fill = format!("fill=\"#{r:02x}{g:02x}{b:02x}\"");
+                    assert!(svg.contains(&fill), "{kind:?} {fill}");
+                }
+                assert_eq!(chart.categories.is_some(), kind != PlotKind::Histogram);
+            }
+        }
+
+        #[test]
+        fn log_axis_draws_bars_and_clamps_error_ends() {
+            let font = font();
+            let entries = [SeriesEntry {
+                x: &[1., 2.],
+                y: &[10., 1000.],
+                y_err: Some(&[20., 100.]),
+                ..Default::default()
+            }];
+            let mut config = PlotConfig {
+                kind: PlotKind::Bar,
+                ..Default::default()
+            };
+            config.scales[1] = AxisScale::Log10;
+            let plot = PlotRequest {
+                config,
+                entries: &entries,
+            }
+            .prepare()
+            .unwrap();
+            let chart = Chart::from_plot(&plot, &font, &ChartOptions::default()).unwrap();
+            assert_eq!(chart.series[0].errors[0].ends[0], f64::NEG_INFINITY);
+            let svg = svg(&chart);
+            assert!(!svg.contains("NaN") && !svg.contains("inf"));
+            assert_eq!(svg.matches("fill=\"#2563eb\"").count(), 2);
+            chart.render(None).unwrap();
+        }
+
+        #[test]
+        fn fields_leave_missing_cells_empty_and_follow_the_color_scale() {
+            let font = font();
+            let field = FieldRequest {
+                x: &[0., 1.],
+                y: &[0., 1.],
+                z: &[0., 1., f64::NAN, 1.],
+            }
+            .prepare()
+            .unwrap();
+            let options = ChartOptions {
+                grid: false,
+                ..Default::default()
+            };
+            let style = crate::FieldOptions {
+                colors: vec![[255, 0, 0], [0, 0, 255]],
+                ..Default::default()
+            };
+            let chart = Chart::from_field(&field, &font, &options, &style).unwrap();
+            let image = chart.render(None).unwrap();
+            let [left, top, width, height] = chart.plot_bounds(None).unwrap();
+            let pixel = |fx: f64, fy: f64| {
+                let x = (left + width * fx) as usize;
+                let y = (top + height * fy) as usize;
+                image.data().as_chunks::<4>().0[y * image.width() as usize + x]
+            };
+            // Rows ascend with Y, so the missing sample is at the upper left.
+            assert_eq!(pixel(0.25, 0.25), WHITE);
+            assert_eq!(pixel(0.25, 0.75), [255, 0, 0, 255]);
+            assert_eq!(pixel(0.75, 0.75), [0, 0, 255, 255]);
+            assert!(svg(&chart).contains("#ff0000"));
+
+            let contour = crate::FieldOptions {
+                style: crate::FieldStyle::Contour(4),
+                ..style
+            };
+            assert!(Chart::from_field(&field, &font, &options, &contour).is_ok());
+            let single = FieldRequest {
+                x: &[0.],
+                y: &[0.],
+                z: &[3.],
+            }
+            .prepare()
+            .unwrap();
+            assert!(Chart::from_field(&single, &font, &options, &contour).is_err());
+        }
+
+        #[test]
+        fn panels_place_each_chart_in_its_cell() {
+            let font = font();
+            let colors = [[200, 0, 0, 255], [0, 150, 0, 255], [0, 0, 200, 255]];
+            let charts = || -> Vec<_> {
+                colors
+                    .iter()
+                    .map(|&color| {
+                        let options = ChartOptions {
+                            color,
+                            line_width: 4.,
+                            ..Default::default()
+                        };
+                        Chart::new(&[0., 1.], &[0., 1.], &font, &options).unwrap()
+                    })
+                    .collect()
+            };
+            let panels = crate::Panels::new(charts(), 2, [800, 600]).unwrap();
+            let image = panels.render(2.).unwrap();
+            assert_eq!([image.width(), image.height()], [1600, 1200]);
+            let pixels = image.data().as_chunks::<4>().0;
+            for (index, color) in colors.into_iter().enumerate() {
+                let inside = |i: usize| (i % 1600) / 800 + i / 1600 / 600 * 2 == index;
+                let found: Vec<_> = (0..pixels.len()).filter(|&i| pixels[i] == color).collect();
+                assert!(found.len() > 100 && found.into_iter().all(inside));
+            }
+            let mut svg = Vec::new();
+            panels.write_svg(&mut svg).unwrap();
+            assert!(String::from_utf8(svg).unwrap().contains("#0000c8"));
+            assert!(crate::Panels::new(charts(), 0, [800, 600]).is_err());
+            assert!(crate::Panels::new(Vec::new(), 1, [800, 600]).is_err());
+        }
     }
 
     #[cfg(windows)]

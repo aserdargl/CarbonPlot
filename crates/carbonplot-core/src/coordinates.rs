@@ -1,5 +1,3 @@
-// Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_coordinates.rs:1-142
-// Source file SHA-256: 2f8cd6847e47904caae98bcf4f781b042e038797a885c3797b46b77ecf206ebe
 //! Settled 2D coordinates shared by annotation, picking and persistence adapters.
 //! Domains are in axis space (log10 for logarithmic axes); inputs are raw data.
 use serde::Deserialize;

@@ -3,7 +3,7 @@ use serde_json::{json, Value};
 #[path = "../src/science/test_units.rs"]
 mod test_units;
 use test_units::ScienceTestUnits;
-// Adapted pure expectations: D:/MySoftware/Datenburg/tests/test_carbon_plot_science.py:50-289
+// Adapted pure expectations: Datenburg/tests/test_carbon_plot_science.py:50-289
 // SHA-256: 1c76b399bb1ca45a6662c7140fafc870f80ca32508fbbbb8874f87b7b9f9c0f5
 // all_types.py SD/large-origin fit/gap/error/band/zero-span ports remain in stage3b.rs.
 fn series(name: &str, xs: &[f64], ys: &[f64]) -> Value {

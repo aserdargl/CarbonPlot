@@ -1,5 +1,3 @@
-// Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_layout.rs:3-836
-// Source file SHA-256: 1371d783abdd235b11bbfac147aa8d9be01511e73b42c1a75e2f270818d06e35
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashSet;

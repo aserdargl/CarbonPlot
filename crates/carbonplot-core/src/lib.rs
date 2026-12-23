@@ -5,7 +5,7 @@
 //! inspection, panning, zooming, and multi-panel views, without Python or Qt.
 //!
 //! The supported public API consists of [`analysis`], [`axes`], [`error`],
-//! [`export`], [`layout`], [`main_plot`], [`scene3d`], [`science`], [`units`],
+//! [`export`], [`field`], [`layout`], [`main_plot`], [`scene3d`], [`science`], [`units`],
 //! and [`workbook`]. Every other public module is an implementation detail
 //! shared with the `carbonplot-py` bindings and may change without notice.
 //!
@@ -31,6 +31,7 @@ pub mod error;
 #[doc(hidden)]
 pub mod executor;
 pub mod export;
+pub mod field;
 #[doc(hidden)]
 pub mod fit_overlay;
 #[doc(hidden)]

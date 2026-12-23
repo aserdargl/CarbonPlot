@@ -1,9 +1,14 @@
 //! Experimental Qt-free rasterization of a full-resolution CarbonPlot XY line.
 
 mod chart;
+mod field;
+mod panels;
 mod prepared;
 pub mod viewport;
-pub use prepared::{AxisScale, PreparedChart};
+pub use carbonplot_core::main_plot::AxisScale;
+pub use field::{FieldOptions, FieldStyle};
+pub use panels::Panels;
+pub use prepared::PreparedChart;
 mod chart_line;
 mod glyph_coverage;
 mod hairline;
@@ -258,7 +263,7 @@ fn ordered_range(x: &[f64], view: &LineView) -> std::ops::Range<usize> {
     start..end
 }
 
-/// Writes straight RGBA with the same uncompressed setting as the Qt baseline.
+/// Writes straight RGBA with fast lossless compression.
 pub fn encode_png(
     path: &Path,
     rgba: &[u8],
@@ -266,6 +271,51 @@ pub fn encode_png(
     height: u32,
     dots_per_meter: u32,
     premultiplied: bool,
+) -> io::Result<()> {
+    let size = [width, height];
+    let open = || Ok(io::BufWriter::new(std::fs::File::create(path)?));
+    write_png(open, rgba, size, dots_per_meter, premultiplied, true)
+}
+
+/// [`encode_png`] without compression, matching the Qt benchmark baseline.
+pub fn encode_png_uncompressed(
+    path: &Path,
+    rgba: &[u8],
+    width: u32,
+    height: u32,
+    dots_per_meter: u32,
+    premultiplied: bool,
+) -> io::Result<()> {
+    let size = [width, height];
+    let open = || Ok(io::BufWriter::new(std::fs::File::create(path)?));
+    write_png(open, rgba, size, dots_per_meter, premultiplied, false)
+}
+
+/// [`encode_png`] into any writer.
+pub fn encode_png_to(
+    output: &mut impl io::Write,
+    rgba: &[u8],
+    size: [u32; 2],
+    dots_per_meter: u32,
+    premultiplied: bool,
+) -> io::Result<()> {
+    write_png(
+        || Ok(output),
+        rgba,
+        size,
+        dots_per_meter,
+        premultiplied,
+        true,
+    )
+}
+
+fn write_png<W: io::Write>(
+    open: impl FnOnce() -> io::Result<W>,
+    rgba: &[u8],
+    [width, height]: [u32; 2],
+    dots_per_meter: u32,
+    premultiplied: bool,
+    compress: bool,
 ) -> io::Result<()> {
     let expected_bytes = (width as usize)
         .checked_mul(height as usize)
@@ -289,11 +339,15 @@ pub fn encode_png(
         }
     }
 
-    let file = io::BufWriter::new(std::fs::File::create(path)?);
-    let mut encoder = png::Encoder::new(file, width, height);
+    let mut output = open()?;
+    let mut encoder = png::Encoder::new(&mut output, width, height);
     encoder.set_color(png::ColorType::Rgba);
     encoder.set_depth(png::BitDepth::Eight);
-    encoder.set_compression(png::Compression::NoCompression);
+    encoder.set_compression(if compress {
+        png::Compression::Fast
+    } else {
+        png::Compression::NoCompression
+    });
     encoder.set_pixel_dims(Some(png::PixelDimensions {
         xppu: dots_per_meter,
         yppu: dots_per_meter,
@@ -302,7 +356,7 @@ pub fn encode_png(
     let mut writer = encoder.write_header()?;
     writer.write_image_data(if pixels.is_empty() { rgba } else { &pixels })?;
     writer.finish()?;
-    Ok(())
+    output.flush()
 }
 
 /// Benchmark bridge only.

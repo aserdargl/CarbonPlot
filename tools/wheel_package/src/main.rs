@@ -109,7 +109,7 @@ fn build_extension(root: &Path, python: &Path) -> Result<Vec<u8>> {
                     .then(|| file.to_owned())
             })
         })
-        .last()
+        .next_back()
         .ok_or("Cargo did not report carbonplot_native.dll")?;
     let binary = fs::read(library)?;
     let lower = binary.to_ascii_lowercase();
@@ -121,7 +121,7 @@ fn build_extension(root: &Path, python: &Path) -> Result<Vec<u8>> {
     Ok(binary)
 }
 
-fn wheel_bytes(version: &str, binary: &[u8]) -> Result<Vec<u8>> {
+fn wheel_bytes(version: &str, binary: &[u8], stub: &[u8]) -> Result<Vec<u8>> {
     let info = format!("carbonplot_native-{version}.dist-info");
     let metadata = format!(
         "Metadata-Version: 2.1\nName: carbonplot-native\nVersion: {version}\n\
@@ -132,6 +132,7 @@ fn wheel_bytes(version: &str, binary: &[u8]) -> Result<Vec<u8>> {
     );
     let entries = [
         ("carbonplot_native.pyd".to_owned(), binary),
+        ("carbonplot_native.pyi".to_owned(), stub),
         (format!("{info}/METADATA"), metadata.as_bytes()),
         (format!("{info}/WHEEL"), wheel.as_bytes()),
     ];
@@ -161,7 +162,8 @@ fn package(root: &Path, output: &Path, python: &OsString) -> Result<PathBuf> {
     let version = package_version(root)?;
     let binary = build_extension(root, &executable)?;
     let wheel_name = format!("carbonplot_native-{version}-{WHEEL_TAG}.whl");
-    let wheel = wheel_bytes(&version, &binary)?;
+    let stub = fs::read(root.join("crates/carbonplot-py/carbonplot_native.pyi"))?;
+    let wheel = wheel_bytes(&version, &binary, &stub)?;
     let profile = fs::read(root.join("crates/carbonplot-core/src/presentation.rs"))?;
     let catalog = fs::read_to_string(root.join("crates/carbonplot-core/src/unit_catalog.rs"))?;
     let catalog_digest = catalog

@@ -1,0 +1,23 @@
+[package]
+name = "carbonplot-plot"
+version = "0.2.0"
+description = "Python plotting interface for CarbonPlot"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+name = "carbonplot"
+crate-type = ["cdylib"]
+doc = false
+
+[dependencies]
+carbonplot-core = { path = "../carbonplot-core" }
+carbonplot-headless-2d = { path = "../../tools/headless_2d" }
+pyo3 = { version = "0.28", features = ["abi3-py310"] }
+numpy = "0.28"
+
+[features]
+extension-module = ["pyo3/extension-module"]

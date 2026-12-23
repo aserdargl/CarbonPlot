@@ -2,8 +2,6 @@
 //!
 //! Parses delimited text, extracts manual or matrix-bound series, infers axes and units, and computes normalized data, KPIs, and monotone PCHIP curves.
 #![allow(clippy::collapsible_if)]
-// Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot.rs:3-875
-// Source file SHA-256: c568bc6f3139ab5526a594f1e7abd752ab2e2b648814d2aa5e5fd1b9d977afd2
 use crate::numeric::{is_flat, tolerance_scale};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -883,8 +881,6 @@ fn extract_banner_text(row: &[String]) -> String {
 
 /// Fritsch-Carlson monotone piecewise cubic Hermite interpolation (PCHIP).
 /// Guarantees no overshoot beyond data extrema (e.g. dislocation counts never dip below 0).
-// Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot.rs:876-1702
-// Source file SHA-256: c568bc6f3139ab5526a594f1e7abd752ab2e2b648814d2aa5e5fd1b9d977afd2
 fn monotone_pchip_curve(xs: &[f64], ys: &[f64], num_samples: usize) -> Vec<[f64; 2]> {
     let n = xs.len().min(ys.len());
     if n == 0 {
@@ -1614,8 +1610,6 @@ fn analyze_matrix(req: AnalyzeRequest) -> AnalyzeResponse {
 mod clipboard;
 pub use clipboard::*;
 
-// Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot.rs:1703-1720
-// Source file SHA-256: c568bc6f3139ab5526a594f1e7abd752ab2e2b648814d2aa5e5fd1b9d977afd2
 pub fn carbon_plot_analyze_json(request_json: &str) -> crate::Result<String> {
     let req: AnalyzeRequest = serde_json::from_str(request_json)
         .map_err(|err| crate::Error::Analysis(format!("Invalid CarbonPlot request JSON: {err}")))?;
@@ -1681,8 +1675,6 @@ pub fn carbon_plot_parse_text_json(text: &str) -> crate::Result<String> {
     serde_json::to_string(&payload).map_err(|err| crate::Error::Analysis(err.to_string()))
 }
 
-// Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot.rs:1721-1923
-// Source file SHA-256: c568bc6f3139ab5526a594f1e7abd752ab2e2b648814d2aa5e5fd1b9d977afd2
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -2,8 +2,6 @@
 #![allow(clippy::needless_range_loop, clippy::type_complexity)]
 use super::*;
 use crate::numeric::{is_flat, positive_span};
-// Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_science.rs:1451-2289
-// Source file SHA-256: 3ab4066f2e10435f58d1631a4b9c16a4bfa586a62c62ef9602ad379e6d97ddbe
 // ============================================================================
 // 3. Monotone-Clamped Catmull-Rom 2D Field + Marching Squares Iso-Contour
 // ============================================================================

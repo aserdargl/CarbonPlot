@@ -1,48 +1,17 @@
 //! Owned coordinates for transformed XY columns and core scene outlines.
 use crate::{Chart, ChartOptions};
-use carbonplot_core::main_plot;
+use carbonplot_core::main_plot::{self, AxisScale};
 use serde_json::Value;
 
-#[derive(Clone, Copy, Debug, Default)]
-pub enum AxisScale {
-    #[default]
-    Linear,
-    Log10,
-    /// sign(x) * ln(1 + |x| / threshold).
-    SymLog(f64),
-}
-
-impl AxisScale {
-    fn forward(self, v: f64) -> Result<f64, &'static str> {
-        let value = match self {
-            Self::Linear => v,
-            Self::Log10 => v.log10(),
-            Self::SymLog(t) if t.is_finite() && t > 0. => v.signum() * (v.abs() / t).ln_1p(),
-            Self::SymLog(_) => return Err("Expected a finite positive symlog threshold"),
-        };
-        value
-            .is_finite()
-            .then_some(value)
-            .ok_or("Sample outside axis domain")
+fn forward(scale: AxisScale, v: f64) -> Result<f64, &'static str> {
+    if matches!(scale, AxisScale::SymLog(t) if !(t.is_finite() && t > 0.)) {
+        return Err("Expected a finite positive symlog threshold");
     }
-
-    pub(crate) fn label(self, v: f64) -> String {
-        let raw = match self {
-            Self::Linear => return carbonplot_core::axes::main_tick_label(v, 0, 0),
-            Self::Log10 => 10f64.powf(v),
-            Self::SymLog(t) => v.signum() * v.abs().exp_m1() * t,
-        };
-        if raw == 0. {
-            "0".into()
-        } else if !(0.001..1e5).contains(&raw.abs()) {
-            format!("{raw:.3e}")
-        } else {
-            format!("{raw:.5}")
-                .trim_end_matches('0')
-                .trim_end_matches('.')
-                .into()
-        }
-    }
+    let value = scale.transform(v);
+    value
+        .is_finite()
+        .then_some(value)
+        .ok_or("Sample outside axis domain")
 }
 
 pub struct PreparedChart {
@@ -60,7 +29,7 @@ impl PreparedChart {
         let convert = |values: &[f64], scale: AxisScale| {
             values
                 .iter()
-                .map(|&v| scale.forward(v))
+                .map(|&v| forward(scale, v))
                 .collect::<Result<Vec<_>, _>>()
         };
         Ok(Self {
@@ -139,6 +108,7 @@ mod tests {
                 name: "A",
                 x: &[0., 1.],
                 y: &[1., 2.],
+                ..Default::default()
             }],
         };
         let mut frames = Vec::new();
@@ -157,7 +127,14 @@ mod tests {
             };
             let result = request.prepare().unwrap();
             let chart = Chart::from_plot(&result, &font, &ChartOptions::default()).unwrap();
-            assert_eq!(chart.domain(None), result.bounds);
+            let [x0, x1, y0, y1] = chart.domain(None);
+            if matches!(kind, PlotKind::Line | PlotKind::Bar) {
+                assert_eq!([x0, x1, y0, y1], result.bounds);
+            } else {
+                // Edge markers need room.
+                let [left, right, bottom, top] = result.bounds;
+                assert!(x0 < left && x1 > right && y0 < bottom && y1 > top);
+            }
             let image = chart.render(None).unwrap();
             assert!(frames
                 .iter()

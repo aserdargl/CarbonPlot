@@ -17,9 +17,9 @@ fn scene(req: &Value) -> Value {
     main_plot::prepare(req).unwrap()["result"].take()
 }
 
-// Adapted expectations: D:/MySoftware/Datenburg/tests/test_carbon_plot_all_types.py:94-159,189-223,241-251,352-366
+// Adapted expectations: Datenburg/tests/test_carbon_plot_all_types.py:94-159,189-223,241-251,352-366
 // Source file SHA-256: f46ddf5344a6da03caa01d96ba6a66013446e4ecb62cede934305da8c25fde13
-// Axes expectations: D:/MySoftware/Datenburg/tests/test_carbon_plot_axes_scales.py:37-235
+// Axes expectations: Datenburg/tests/test_carbon_plot_axes_scales.py:37-235
 // Source file SHA-256: 1f6de7eb476f68f7724b6986cbba58c6297586dd6daba60928e94d1f4563812d
 #[test]
 fn histogram_numpy_auto_counts_and_edges() {

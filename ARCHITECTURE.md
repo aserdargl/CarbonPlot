@@ -4,9 +4,11 @@
 
 The core owns geometry, bounds, statistics and retained state. A host can pass a JSON request to `main_plot::prepare` for complete hit records or keep a `layout::LayoutCore` across interactions. `workbook` manages sheets and bindings. `scene3d` owns topology, projection and rasterization.
 
-For line, scatter, line-with-markers, bar and scatter-with-fit charts, `main_plot::PlotRequest::prepare` validates finite paired slices and returns borrowed series and bounds. The caller retains the arrays for the lifetime of the result. Pass that result to `carbonplot_headless_2d::Chart::from_plot`. Materializing `snapshot()` allocates JSON arrays. Use the legacy API for gaps and richer per-series styles.
+`main_plot::PlotRequest::prepare` validates borrowed slices and returns series geometry and bounds for XY, box, violin, histogram and mean charts. Nonfinite values are errors unless `PlotConfig::missing` is `MissingData::Gap`. Values outside a logarithmic axis follow the same setting. The caller retains the arrays for the lifetime of the result. Pass that result to `carbonplot_headless_2d::Chart::from_plot`. Materializing `snapshot()` allocates JSON arrays.
 
 `science::linear_fit` shares the science plan’s regression kernel. It uses compensated sums in translated, scaled coordinates with linear time and constant scratch space. Bar charts retain a width per series and sort a temporary X column only for unordered input. ScatterFit retains a 100-point fit alongside the borrowed samples. Python exposes `CarbonPlotLayout().linear_fit(x, y)` for contiguous one-dimensional NumPy float64 arrays, returning slope, intercept, R² and RMSE in that order. The method holds the Python lock while borrowing both arrays.
+
+`field::FieldRequest` does the same for row-major grids and returns cell edges, filled bands and contour lines.
 
 ## Units and adapters
 
@@ -15,6 +17,8 @@ Enable `carbonplot-core` feature `unit-catalog` and pass `&carbonplot_core::unit
 The Qt codec handles binary formats. The standalone [renderer](tools/headless_2d/README.md) shares core geometry and requires a caller-supplied font. Native window bindings stay outside the core.
 
 ## Migration notes
+
+After 0.2.0, `SeriesEntry` and `PlotConfig` gained fields, so end literals with `..Default::default()`. `PlotKind` and `SeriesGeometry` are non-exhaustive and need a wildcard arm.
 
 Match `Error::Input` for typed input codes, series, axis and zero-based index. A length mismatch reports the first unpaired index. New enum variants affect exhaustive matches. The implicit conversion from String was removed. Select a domain explicitly, for example `.map_err(Error::Analysis)`. Legacy domain errors still carry messages.
 

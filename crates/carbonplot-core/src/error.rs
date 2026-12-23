@@ -9,6 +9,8 @@ pub enum InputCode {
     InvalidSpan,
     Singular,
     Overflow,
+    /// A sample has no position on the axis scale, such as zero on a log axis.
+    OutsideScale,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Axis {

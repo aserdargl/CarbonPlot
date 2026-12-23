@@ -84,8 +84,6 @@ impl Projection {
         ]
     }
 }
-// Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_3d.rs:297-805
-// Source file SHA-256: 1c2afd39ec45302f2afd3b32a011c7d57a809fe441df4235bf7f8291b0c7bb96
 impl Scene3D {
     pub fn from_json(input: &str) -> crate::Result<Self> {
         let executor = crate::executor::Executor::with_available_workers()?;

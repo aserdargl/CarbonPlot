@@ -162,8 +162,6 @@ pub fn wheel_zoom_bounds(
         .then_some(bounds)
 }
 
-// Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_navigation.rs:6-23
-// Source file SHA-256: a2aa95e855187f290d0a5f16aaeab868bf1ca120f2c9f917e06690ce3f3a2c72
 pub fn box_bounds(
     mut projection: Projection,
     corners: [[f64; 2]; 2],
@@ -209,8 +207,6 @@ pub fn carbon_plot_box_zoom(
 }
 #[cfg(test)]
 mod tests {
-    // Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_navigation_tests.rs:1-40
-    // Source file SHA-256: c39564937cb49131e4ac616ec637461036576b840058317ce18bae50d953dbf9
     use super::*;
 
     fn projection() -> Projection {

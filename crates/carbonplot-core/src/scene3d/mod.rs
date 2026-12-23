@@ -9,8 +9,6 @@
     clippy::field_reassign_with_default,
     clippy::ok_expect
 )]
-// Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_3d.rs:6-296
-// Source file SHA-256: 1c2afd39ec45302f2afd3b32a011c7d57a809fe441df4235bf7f8291b0c7bb96
 use crate::Error;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -561,8 +559,6 @@ mod topology;
 use raster::*;
 #[path = "../gpu3d.rs"]
 pub mod gpu3d;
-// Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_3d.rs:1449-1532
-// Source file SHA-256: 1c2afd39ec45302f2afd3b32a011c7d57a809fe441df4235bf7f8291b0c7bb96
 #[cfg(test)]
 mod tests {
     #[test]

@@ -13,8 +13,6 @@ mod status;
 pub use graphcalc::{graphcalc_column_labels, graphcalc_required_sheets};
 pub use series::{edit_series_membership, series_membership_after_commit, series_submission};
 pub use status::analysis_status;
-// Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_workbook.rs:311-314
-// Source file SHA-256: 5cd0d3f15faa284a5064593a5dec86844ca74ff09bfbb2dcee8a58234de76af6
 
 pub struct WorkbookCore {
     document: Document,
@@ -66,8 +64,6 @@ impl WorkbookCore {
             ("close".into(), self.document.sheets.len() > 1),
         ]
     }
-    // Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_workbook.rs:453-507
-    // Source file SHA-256: 5cd0d3f15faa284a5064593a5dec86844ca74ff09bfbb2dcee8a58234de76af6
     pub fn range_highlights_json(&self, request_json: &str) -> Result<String> {
         let request =
             serde_json::from_str(request_json).map_err(|error| message(error.to_string()))?;
@@ -219,8 +215,6 @@ impl Default for WorkbookCore {
         Self::new()
     }
 }
-// Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_workbook.rs:509-648
-// Source file SHA-256: 5cd0d3f15faa284a5064593a5dec86844ca74ff09bfbb2dcee8a58234de76af6
 #[cfg(test)]
 mod tests {
     use super::*;

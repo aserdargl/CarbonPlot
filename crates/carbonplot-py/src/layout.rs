@@ -34,6 +34,7 @@ impl CarbonPlotLayout {
             name: "",
             x: x.as_slice().map_err(value_error)?,
             y: y.as_slice().map_err(value_error)?,
+            ..Default::default()
         })
         .map_err(value_error)?;
         Ok((fit.slope, fit.intercept, fit.r2, fit.rmse))
@@ -878,8 +879,6 @@ impl CarbonPlotLayout {
         }
         Ok(output)
     }
-    // Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_layout.rs:1074-1079,1146-1173,1194-1201
-    // Source file SHA-256: 1371d783abdd235b11bbfac147aa8d9be01511e73b42c1a75e2f270818d06e35
     // Owned core accessors replace private source fields; codec owns Qt bytes.
     fn main_plot_paint_ordered_lines(
         &self,

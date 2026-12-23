@@ -4,8 +4,6 @@ use carbonplot_core::paint::{
     clipped_points, mapped, path_elements, PathTileIndex, MIN_TILE_POINTS,
 };
 use serde_json::Value;
-// Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_paint.rs:82-183
-// Source file SHA-256: 5ea3bb9cf0628819f64cd332a55a64646b4b41c6a742295b0acd5d9012461b2d
 /// Expand a Qt-recorded single marker into a flat, ordered vector command
 /// stream. Unknown Qt formats fall back; no raster atlas or point reduction.
 pub fn marker_picture(template: &[u8], points: &[f64], shape: &str) -> Option<Vec<u8>> {
@@ -252,8 +250,6 @@ fn encode_tiles<'a>(
     Some(result)
 }
 
-// Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_paint.rs:190-204
-// Source file SHA-256: 5ea3bb9cf0628819f64cd332a55a64646b4b41c6a742295b0acd5d9012461b2d
 pub fn path(points: &Value, d: [f64; 4], r: [f64; 4]) -> Vec<u8> {
     encode_path(
         points.as_array().into_iter().flatten().map(|point| {
@@ -270,8 +266,6 @@ pub fn typed_path(points: &[Option<[f64; 2]>], d: [f64; 4], r: [f64; 4]) -> Vec<
     encode_path(points.iter().copied(), d, r)
 }
 /// Encode the core's complete clipped point sequence without changing vertices.
-// Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_paint.rs:205-279
-// Source file SHA-256: 5ea3bb9cf0628819f64cd332a55a64646b4b41c6a742295b0acd5d9012461b2d
 pub fn clipped_typed_path(
     points: &[Option<[f64; 2]>],
     d: [f64; 4],
@@ -307,8 +301,6 @@ fn encode_path_elements(
     elements: impl Iterator<Item = (i32, [f64; 2])>,
     last_move: usize,
 ) -> Vec<u8> {
-    // Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_paint.rs:280-292
-    // Source file SHA-256: 5ea3bb9cf0628819f64cd332a55a64646b4b41c6a742295b0acd5d9012461b2d
     let mut bytes = Vec::with_capacity(12 + 20 * count);
     bytes.extend_from_slice(&(count as i32).to_be_bytes());
     for (kind, [x, y]) in elements {

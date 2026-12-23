@@ -19,6 +19,7 @@ fn borrowed_xy_matches_snapshot() {
             name: "A",
             x: &x,
             y: &[-3., 1., 3.],
+            ..Default::default()
         }];
         let req = PlotRequest {
             config: PlotConfig {
@@ -44,6 +45,7 @@ fn input_context() {
         name: "",
         x: &[1., 2.],
         y: &[0., f64::NAN],
+        ..Default::default()
     };
     assert_eq!(
         linear_fit(e),
@@ -82,6 +84,7 @@ fn fit_is_translation_and_scale_invariant() {
             name: "",
             x: &x,
             y: &[2., 5., 8., 11., 14., 17.],
+            ..Default::default()
         };
         let f = linear_fit(e).unwrap();
         assert!((f.slope * step - 3.).abs() < 1e-13 && f.rmse < 1e-13 && f.r2 == 1.);
@@ -96,6 +99,7 @@ fn derived_bounds_match_for_unsorted_columns_and_fit_overshoot() {
             name: "",
             x: &[2., 0., 1.],
             y: &[10., 0., 0.],
+            ..Default::default()
         }];
         let req = PlotRequest {
             config: PlotConfig {
@@ -126,6 +130,7 @@ fn bar_width_follows_dense_spacing_and_keeps_near_duplicates_visible() {
             name: "",
             x,
             y: &y,
+            ..Default::default()
         }];
         let request = PlotRequest {
             config: PlotConfig {
@@ -148,4 +153,179 @@ fn bar_width_follows_dense_spacing_and_keeps_near_duplicates_visible() {
     }
     assert_eq!(width(&[0., 1e-6, 1., 2.]), 0.01);
     assert_eq!(width(&[3., 3.]), 0.8);
+}
+
+fn plot<'a>(kind: PlotKind, entries: &'a [SeriesEntry<'a>]) -> PlotRequest<'a> {
+    PlotRequest {
+        config: PlotConfig {
+            kind,
+            ..Default::default()
+        },
+        entries,
+    }
+}
+
+#[test]
+fn summary_kinds_and_errors_match_the_snapshot_bounds() {
+    let entries = [
+        SeriesEntry {
+            id: "a",
+            name: "A",
+            y: &[1., 2., 3., 4., 5., 40.],
+            ..Default::default()
+        },
+        SeriesEntry {
+            id: "b",
+            name: "B",
+            y: &[-7., -2., 3.],
+            ..Default::default()
+        },
+    ];
+    for kind in [
+        PlotKind::Box,
+        PlotKind::Violin,
+        PlotKind::Histogram,
+        PlotKind::MeanBar,
+        PlotKind::MeanSd,
+    ] {
+        let request = plot(kind, &entries);
+        let result = request.prepare().unwrap();
+        assert_eq!(
+            request.snapshot().unwrap()["result"]["main_scene"]["bounds"],
+            serde_json::json!(result.bounds),
+            "{kind:?}"
+        );
+        assert_eq!(
+            result.categories(),
+            (kind != PlotKind::Histogram).then(|| vec!["A", "B"])
+        );
+    }
+    let entries = [SeriesEntry {
+        id: "e",
+        x: &[1., 2., 3.],
+        y: &[4., 5., 6.],
+        x_err: Some(&[0.5, f64::NAN, -1.]),
+        y_err: Some(&[0., 9., 1.]),
+        ..Default::default()
+    }];
+    for kind in [PlotKind::Line, PlotKind::Scatter, PlotKind::ScatterFit] {
+        let request = plot(kind, &entries);
+        let bounds = request.prepare().unwrap().bounds;
+        assert_eq!(bounds, [0.5, 3., -4., 14.]);
+        assert_eq!(
+            request.snapshot().unwrap()["result"]["main_scene"]["bounds"],
+            serde_json::json!(bounds)
+        );
+    }
+}
+
+#[test]
+fn gaps_are_opt_in_and_excluded_from_fits() {
+    let entries = [SeriesEntry {
+        id: "g",
+        x: &[0., 1., f64::NAN, 3.],
+        y: &[1., 3., 100., 7.],
+        ..Default::default()
+    }];
+    let mut request = plot(PlotKind::ScatterFit, &entries);
+    assert!(matches!(
+        request.prepare(),
+        Err(Error::Input {
+            code: InputCode::NonFinite,
+            axis: Some(Axis::X),
+            index: Some(2),
+            ..
+        })
+    ));
+    request.config.missing = MissingData::Gap;
+    let result = request.prepare().unwrap();
+    assert_eq!(result.bounds, [0., 3., 1., 7.]);
+    assert_eq!(
+        request.snapshot().unwrap()["result"]["main_scene"]["bounds"],
+        serde_json::json!(result.bounds)
+    );
+    let nothing = [SeriesEntry {
+        x: &[f64::NAN],
+        y: &[1.],
+        ..Default::default()
+    }];
+    request.entries = &nothing;
+    assert!(matches!(
+        request.prepare(),
+        Err(Error::Input {
+            code: InputCode::Empty,
+            ..
+        })
+    ));
+}
+
+#[test]
+fn log_axes_reject_or_skip_values_without_a_position() {
+    let entries = [SeriesEntry {
+        id: "l",
+        x: &[1., 2., 3.],
+        y: &[0., 10., 1000.],
+        y_err: Some(&[1., 20., 1.]),
+        ..Default::default()
+    }];
+    let mut request = plot(PlotKind::Line, &entries);
+    request.config.scales[1] = AxisScale::Log10;
+    assert!(matches!(
+        request.prepare(),
+        Err(Error::Input {
+            code: InputCode::OutsideScale,
+            axis: Some(Axis::Y),
+            index: Some(0),
+            ..
+        })
+    ));
+    request.config.missing = MissingData::Gap;
+    assert_eq!(request.prepare().unwrap().bounds, [2., 3., 10., 1001.]);
+    request.config.kind = PlotKind::Bar;
+    assert_eq!(request.prepare().unwrap().bounds[2], 5.);
+    request.config.scales[1] = AxisScale::SymLog(0.);
+    assert!(request.prepare().is_err());
+    assert_eq!(AxisScale::Log10.label(6.), "1e6");
+    assert_eq!(AxisScale::Log10.label(1.), "10");
+    assert_eq!(AxisScale::Log10.label(2.), "100");
+}
+
+#[test]
+fn histogram_checks_observations_against_the_x_scale() {
+    let entries = [SeriesEntry {
+        y: &[-1., 1., 2.],
+        ..Default::default()
+    }];
+    let mut request = plot(PlotKind::Histogram, &entries);
+    request.config.scales[1] = AxisScale::Log10;
+    assert!(request.prepare().is_ok());
+    request.config.scales = [AxisScale::Log10, AxisScale::Linear];
+    assert!(matches!(
+        request.prepare(),
+        Err(Error::Input {
+            code: InputCode::OutsideScale,
+            ..
+        })
+    ));
+}
+
+#[test]
+fn styles_reach_the_snapshot_and_automatic_colors_are_distinct() {
+    let entries = [SeriesEntry {
+        x: &[0., 1.],
+        y: &[0., 1.],
+        style: SeriesStyle {
+            color: Some([1, 2, 255, 255]),
+            line_width: Some(2.5),
+        },
+        ..Default::default()
+    }];
+    let snapshot = plot(PlotKind::Line, &entries).snapshot().unwrap();
+    assert_eq!(
+        snapshot["result"]["plot_edit"]["series"][0],
+        serde_json::json!({"color": "#0102ff", "line_width": 2.5})
+    );
+    let colors: std::collections::BTreeSet<_> = (0..8).map(series_color).collect();
+    assert_eq!(colors.len(), 8);
+    assert_eq!(series_color(8), series_color(0));
 }

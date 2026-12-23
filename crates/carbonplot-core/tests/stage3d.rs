@@ -1,4 +1,4 @@
-// Adapted native expectations; source root D:/MySoftware/Datenburg/tests/:
+// Adapted native expectations; source root Datenburg/tests/:
 // test_carbon_plot_assignment_menu.py:125-161 SHA-256 35a72a83663a52b93ff7d8db3ca330bdcc647ba68c3067db44d11055d1938aa7
 // test_carbon_plot_multiplot.py:93-121,195-222,348-360,398-423 SHA-256 b98ad56b4901cef2a2bf85cd64c3714ad0348394ee03fb22ffa35d971a71112a
 // test_carbon_plot_range_highlights.py:30-44,71-111 SHA-256 cd74c4f0988a3fc0e540aae515d7d0153a97a767374fd9774ee2f2a8e279f737

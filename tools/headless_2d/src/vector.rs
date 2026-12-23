@@ -3,7 +3,7 @@ use std::{
     fmt::Write as _,
     io::{self, Write},
 };
-use tiny_skia::{Path, PathSegment, Rect};
+use tiny_skia::{Path, PathSegment, Rect, Transform};
 
 pub(crate) type Color = [u8; 4];
 
@@ -58,6 +58,19 @@ impl VectorPage {
         });
     }
 
+    /// Add another page's shapes at an offset.
+    pub fn append(&mut self, page: Self, [x, y]: [f32; 2]) -> Option<()> {
+        for mut shape in page.shapes {
+            shape.path = shape.path.transform(Transform::from_translate(x, y))?;
+            shape.clip = match shape.clip {
+                Some(rect) => Some(rect.transform(Transform::from_translate(x, y))?),
+                None => None,
+            };
+            self.shapes.push(shape);
+        }
+        Some(())
+    }
+
     pub fn write_svg(&self, output: &mut impl Write, clip: Option<&Path>) -> io::Result<()> {
         let [width, height] = self.size;
         writeln!(
@@ -69,19 +82,29 @@ impl VectorPage {
             svg_path(&mut data, clip);
             writeln!(
                 output,
-                r#"<clipPath id="chart-clip" clipPathUnits="userSpaceOnUse"><path d="{data}"/></clipPath><g clip-path="url(#chart-clip)">"#
+                r#"<defs><clipPath id="chart-clip" clipPathUnits="userSpaceOnUse"><path d="{data}"/></clipPath></defs><g clip-path="url(#chart-clip)">"#
             )?;
         }
-        for (index, shape) in self.shapes.iter().enumerate() {
+        // Shapes of one chart share a few clips. Definitions stay inside
+        // `defs` because Qt's SVG viewer paints them elsewhere.
+        let mut clips: Vec<Rect> = Vec::new();
+        for shape in &self.shapes {
+            let mut clip_id = None;
             if let Some(clip) = shape.clip {
-                writeln!(
-                    output,
-                    r#"<clipPath id="clip-{index}"><rect x="{}" y="{}" width="{}" height="{}"/></clipPath>"#,
-                    clip.x(),
-                    clip.y(),
-                    clip.width(),
-                    clip.height()
-                )?;
+                let known = clips.iter().rposition(|rect| *rect == clip);
+                let index = known.unwrap_or(clips.len());
+                if known.is_none() {
+                    clips.push(clip);
+                    writeln!(
+                        output,
+                        r#"<defs><clipPath id="clip-{index}"><rect x="{}" y="{}" width="{}" height="{}"/></clipPath></defs>"#,
+                        clip.x(),
+                        clip.y(),
+                        clip.width(),
+                        clip.height()
+                    )?;
+                }
+                clip_id = Some(index);
             }
             data.clear();
             svg_path(&mut data, &shape.path);
@@ -107,7 +130,7 @@ impl VectorPage {
                     r##" fill="#{r:02x}{g:02x}{b:02x}" fill-opacity="{alpha}""##
                 )?;
             }
-            if shape.clip.is_some() {
+            if let Some(index) = clip_id {
                 write!(output, r#" clip-path="url(#clip-{index})""#)?;
             }
             writeln!(output, "/>")?;
@@ -270,12 +293,14 @@ mod tests {
             Some([4., 2.]),
             Some(rect),
         );
+        page.fill_clipped(clip.clone(), [1, 2, 3, 255], Some(rect));
 
         let mut svg = Vec::new();
         page.write_svg(&mut svg, Some(&clip)).unwrap();
         let svg = String::from_utf8(svg).unwrap();
         assert!(svg.contains(r#"clip-path="url(#chart-clip)""#));
-        assert!(svg.contains(r#"clip-path="url(#clip-0)""#));
+        assert_eq!(svg.matches(r#"clip-path="url(#clip-0)""#).count(), 2);
+        assert_eq!(svg.matches("<clipPath").count(), 2);
         assert!(svg.contains(r#"stroke-dasharray="8 4""#));
         assert!(svg.contains("Q25 45 55 10"));
 

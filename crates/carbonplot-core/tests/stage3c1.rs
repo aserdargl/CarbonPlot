@@ -1,5 +1,5 @@
 // Source recipes (translated expectations, not copied Python/Qt wrappers):
-// D:/MySoftware/Datenburg/tests/test_carbon_plot_3d_raster_golden.py:16-28
+// Datenburg/tests/test_carbon_plot_3d_raster_golden.py:16-28
 // SHA-256 f38d0865ef387c7775ec08806dabb9c00f59c19e6e6ef164dea2573de4d87981
 // Other source ranges/hashes: docs/PROVENANCE.md, checked by extract_stage3c1.py.
 use carbonplot_core::{

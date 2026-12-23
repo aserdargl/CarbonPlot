@@ -1,18 +1,16 @@
-// Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/plot_distribution.rs:5-203
-// Source file SHA-256: 219488d61bf9718ba95a1a2b3f3529d2f309c7bb1517663065aa6478fce7fce3
 // Boundary-only adaptations: pub(crate) -> pub; geometry Result error -> crate::Error.
 const KDE_POINTS: usize = 100;
 const WHISKER_IQR: f64 = 1.5;
 const VIOLIN_HALF_WIDTH: f64 = 0.25;
 
-struct Distribution {
+pub(crate) struct Distribution {
     values: Vec<f64>,
     summary: [f64; 6], // mean, q1, median, q3, lower whisker, upper whisker
-    outliers: Vec<f64>,
+    pub outliers: Vec<f64>,
     coordinates: Vec<f64>,
     density: Vec<f64>,
-    outline: Vec<(f64, f64)>,
-    segments: Vec<(f64, f64)>,
+    pub outline: Vec<(f64, f64)>,
+    pub segments: Vec<(f64, f64)>,
 }
 
 pub fn percentile(sorted: &[f64], fraction: f64) -> f64 {
@@ -180,13 +178,12 @@ fn violin_geometry(result: &mut Distribution) -> Result<(), &'static str> {
     Ok(())
 }
 
-/// Prepare finite-observation statistics without modifying source data.
-pub fn geometry_json(
-    values: &[f64],
+pub(crate) fn geometry(
+    values: Vec<f64>,
     violin: bool,
     count: usize,
-) -> Result<serde_json::Value, crate::Error> {
-    let mut result = statistics(values.to_vec());
+) -> Result<Distribution, crate::Error> {
+    let mut result = statistics(values);
     if !result.values.is_empty() {
         if violin {
             violin_geometry(&mut result).map_err(|s| crate::Error::Distribution(s.into()))?;
@@ -194,6 +191,16 @@ pub fn geometry_json(
             box_geometry(&mut result, count);
         }
     }
+    Ok(result)
+}
+
+/// Prepare finite-observation statistics without modifying source data.
+pub fn geometry_json(
+    values: &[f64],
+    violin: bool,
+    count: usize,
+) -> Result<serde_json::Value, crate::Error> {
+    let result = geometry(values.to_vec(), violin, count)?;
     Ok(
         serde_json::json!({"count": result.values.len(), "summary": result.summary,
         "outline": result.outline, "segments": result.segments, "outliers": result.outliers,
@@ -201,8 +208,6 @@ pub fn geometry_json(
     )
 }
 
-// Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/plot_distribution.rs:246-271
-// Source file SHA-256: 219488d61bf9718ba95a1a2b3f3529d2f309c7bb1517663065aa6478fce7fce3
 #[cfg(test)]
 mod tests {
     use super::*;

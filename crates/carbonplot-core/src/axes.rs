@@ -1,6 +1,4 @@
 #![allow(clippy::manual_range_contains)]
-// Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_axes.rs:1-101
-// Source file SHA-256: fa7da28aa8fd35298e3da67e690b350581e8f65b5e9b26c299205d3df3a222b6
 //! Advanced scientific axis & scale planning for CarbonPlot:
 //! - Broken linear Y axis (`none`, `auto` outlier-gap detection, `manual` `[start, end]`)
 //! - Dual Y axis (`Y1` left + `Y2` right with independent linear/log domain & ticks)
@@ -270,8 +268,6 @@ pub fn main_grid_ticks(
     (major, minor)
 }
 
-// Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_axes.rs:102-663
-// Source file SHA-256: fa7da28aa8fd35298e3da67e690b350581e8f65b5e9b26c299205d3df3a222b6
 #[derive(Clone, Debug)]
 struct PointSample {
     x: Option<f64>,
@@ -620,8 +616,6 @@ fn build_broken_y_ticks(
 }
 
 #[allow(clippy::too_many_arguments)]
-// Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_axes.rs:664-927
-// Source file SHA-256: fa7da28aa8fd35298e3da67e690b350581e8f65b5e9b26c299205d3df3a222b6
 fn build_top_x_axis(
     units: &dyn crate::units::UnitResolver,
     mode: &str,
@@ -891,8 +885,6 @@ fn build_top_x_axis(
     })
 }
 
-// Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_axes.rs:928-1417
-// Source file SHA-256: fa7da28aa8fd35298e3da67e690b350581e8f65b5e9b26c299205d3df3a222b6
 fn compute_axis_plan_impl(
     request: &Value,
     units: &dyn crate::units::UnitResolver,
@@ -1511,8 +1503,6 @@ pub fn compute_axis_plan(
 
 #[cfg(test)]
 use crate::test_units::TestUnits;
-// Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_axes.rs:1418-1633
-// Source file SHA-256: fa7da28aa8fd35298e3da67e690b350581e8f65b5e9b26c299205d3df3a222b6
 #[cfg(test)]
 mod tests {
     #[test]

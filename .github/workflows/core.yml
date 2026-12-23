@@ -28,7 +28,7 @@ jobs:
           for example in xy science layout scene3d workbook; do
             cargo run --locked -p carbonplot-core --example "$example"
           done
-      - run: cargo check --locked --manifest-path tools/headless_2d/Cargo.toml --example oscillations
+      - run: cargo check --locked --manifest-path tools/headless_2d/Cargo.toml --examples
 
   msrv:
     runs-on: ubuntu-latest
@@ -54,10 +54,13 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - uses: dtolnay/rust-toolchain@stable
-      - run: python -m pip install pytest numpy "PyQt6==6.10.*"
+      - run: python -m pip install pytest numpy "PyQt6==6.10.*" "maturin>=1.9,<2"
       - run: cargo build --locked -p carbonplot-py --features extension-module
       - run: |
           New-Item -ItemType Directory -Force $env:CARBONPLOT_PY_DIR
           Copy-Item target/debug/carbonplot_native.dll "$env:CARBONPLOT_PY_DIR/carbonplot_native.pyd"
+      - run: |
+          maturin build --locked --out target/wheels-ci --manifest-path crates/carbonplot-plot/Cargo.toml
+          python -m pip install --no-index --find-links target/wheels-ci carbonplot
       # The frozen Datenburg reference DLL is local only.
       - run: python -m pytest -q tests_py --ignore=tests_py/test_qt_comparison.py --ignore=tests_py/test_comparison.py

@@ -9,8 +9,6 @@ mod field;
 use field::*;
 #[cfg(test)]
 mod test_units;
-// Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_science.rs:13-110
-// Source file SHA-256: 3ab4066f2e10435f58d1631a4b9c16a4bfa586a62c62ef9602ad379e6d97ddbe
 use crate::numeric::compensated;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -147,8 +145,6 @@ fn signed_term(val: f64, scale: f64, suffix: &str) -> String {
 
 // ============================================================================
 // 1. Replicate Series Grouping & Monotone PCHIP Bands
-// Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_science.rs:2290-2374
-// Source file SHA-256: 3ab4066f2e10435f58d1631a4b9c16a4bfa586a62c62ef9602ad379e6d97ddbe
 // ============================================================================
 
 pub fn compute_science_plan(
@@ -251,8 +247,6 @@ pub fn compute_science_plan(
     }))
 }
 
-// Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_science.rs:2375-2575
-// Source file SHA-256: 3ab4066f2e10435f58d1631a4b9c16a4bfa586a62c62ef9602ad379e6d97ddbe
 #[cfg(test)]
 mod tests {
     use super::*;

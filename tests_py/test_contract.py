@@ -13,7 +13,9 @@ def test_nine_capabilities():
     names = set(CONTRACT["Serbest fonksiyonlar"]) | (set(CONTRACT) - {"Serbest fonksiyonlar"})
     assert len(names) == 9
     metadata = {"carbonplot_abi_version", "carbonplot_version", "carbonplot_capabilities"}
-    assert {n for n in dir(native) if not n.startswith("_")} == names | metadata
+    # An installed wheel nests the extension in a package of the same name.
+    public = {n for n in dir(native) if not n.startswith("_")} - {native.__name__}
+    assert public == names | metadata
     assert set(native.carbonplot_capabilities()) == names
 
 

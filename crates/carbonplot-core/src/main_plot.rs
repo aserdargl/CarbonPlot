@@ -1,5 +1,3 @@
-// Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_main.rs:1-223
-// Source file SHA-256: 46695c4469d545fd554725854c8cb4f5db96dcf462dafd694794864f5c4dedbf
 //! CarbonPlot owns every main-graph numeric scene; no backend substitution.
 //! Calculations and geometry are native. Qt only paints and delivers events.
 use crate::distribution::{geometry_json, percentile};
@@ -156,7 +154,9 @@ fn padded_range([mut low, mut high]: [f64; 2], zero: bool) -> [f64; 2] {
     ]
 }
 
+mod style;
 mod typed;
+pub use style::*;
 pub use typed::*;
 
 fn tight_bounds(values: &[f64], zero: bool) -> [f64; 2] {
@@ -173,6 +173,16 @@ fn tight_range(low: f64, high: f64, zero: bool) -> [f64; 2] {
     } else {
         [low, high]
     }
+}
+/// Mean and sample standard deviation. One observation has zero deviation.
+fn mean_deviation(values: &[f64]) -> (f64, f64) {
+    let m = mean(values.iter().copied());
+    let sd = if values.len() > 1 {
+        (compensated(values.iter().map(|v| (v - m).powi(2))) / (values.len() - 1) as f64).sqrt()
+    } else {
+        0.
+    };
+    (m, sd)
 }
 fn histogram(values: &[f64]) -> (Vec<f64>, Vec<usize>) {
     if values.is_empty() {
@@ -299,8 +309,6 @@ fn fit(x: &[f64], y: &[f64]) -> Option<Vec<Option<[f64; 2]>>> {
     )
 }
 
-// Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_main.rs:224-533
-// Source file SHA-256: 46695c4469d545fd554725854c8cb4f5db96dcf462dafd694794864f5c4dedbf
 fn prepare_impl(request: &Value) -> Result<Value, String> {
     prepare_scene(request, false, false, &mut Vec::new())
 }
@@ -512,14 +520,7 @@ fn prepare_scene(
             continue;
         } else if matches!(mode, 9 | 10) {
             if !numeric.is_empty() {
-                let m = mean(numeric.iter().copied());
-                let sd = if numeric.len() > 1 {
-                    (compensated(numeric.iter().map(|v| (v - m).powi(2)))
-                        / (numeric.len() - 1) as f64)
-                        .sqrt()
-                } else {
-                    0.
-                };
+                let (m, sd) = mean_deviation(&numeric);
                 scene.bar(s, s as f64, m, 0.75);
                 if mode == 9 {
                     scene.error(s, s as f64, m, None, Some(sd));
@@ -646,8 +647,6 @@ fn prepare_scene(
     Ok(result)
 }
 
-// Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_main.rs:534-765
-// Source file SHA-256: 46695c4469d545fd554725854c8cb4f5db96dcf462dafd694794864f5c4dedbf
 fn snapshot(
     request: &Value,
     series: Vec<Value>,

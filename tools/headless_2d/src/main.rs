@@ -1,4 +1,7 @@
-use carbonplot_headless_2d::{encode_png, Chart, ChartOptions, ChartSeries, MarkerStyle};
+use carbonplot_core::main_plot::series_color;
+use carbonplot_headless_2d::{
+    encode_png, encode_png_uncompressed, Chart, ChartOptions, ChartSeries, MarkerStyle,
+};
 use serde::Deserialize;
 use serde_json::json;
 use std::io::{BufWriter, Write};
@@ -63,11 +66,15 @@ fn series_chart<'a>(
     options: &ChartOptions,
 ) -> Result<Chart<'a>, &'static str> {
     Chart::from_series(
-        series.iter().map(|entry| ChartSeries {
+        series.iter().enumerate().map(|(index, entry)| ChartSeries {
             x: &entry.x,
             y: &entry.y,
             legend: entry.files.legend.clone(),
-            color: entry.files.color.unwrap_or(options.color),
+            color: entry.files.color.unwrap_or(if index == 0 {
+                options.color
+            } else {
+                series_color(index)
+            }),
             line_width: entry.files.line_width.unwrap_or(options.line_width),
             show_line: entry.files.show_line.unwrap_or(options.show_line),
             marker: entry.files.marker,
@@ -110,6 +117,19 @@ fn export_chart(
     Ok(())
 }
 
+/// The benchmark compares against Qt's uncompressed PNG output.
+fn write_raw_png(file: &Path, pixels: &Pixmap, options: &ChartOptions) -> std::io::Result<()> {
+    let [width, height] = [pixels.width(), pixels.height()];
+    encode_png_uncompressed(
+        file,
+        pixels.data(),
+        width,
+        height,
+        options.dots_per_meter,
+        true,
+    )
+}
+
 fn benchmark(
     x: &[f64],
     y: &[f64],
@@ -134,11 +154,11 @@ fn benchmark(
 
     let start = Instant::now();
     let exported = chart.render(None)?;
-    write_png(output, &exported, options)?;
+    write_raw_png(output, &exported, options)?;
     let png_ms = start.elapsed().as_secs_f64() * 1000.0;
     if let Some((first_path, last_path)) = snapshots {
-        write_png(first_path, &first, options)?;
-        write_png(last_path, &last, options)?;
+        write_raw_png(first_path, &first, options)?;
+        write_raw_png(last_path, &last, options)?;
     }
     println!(
         "{}",

@@ -13,6 +13,16 @@ publish = false
 
 [lib]
 path = "src/lib.rs"
+bench = false
+
+[[bin]]
+name = "carbonplot-sync-unit-catalog"
+path = "src/bin/carbonplot-sync-unit-catalog.rs"
+bench = false
+
+[[bench]]
+name = "prepare"
+harness = false
 
 [features]
 unit-catalog = []
@@ -23,3 +33,7 @@ rayon = "1.10"
 realfft = "3.5.0"
 sha2 = "0.10"
 serde_json = { version = "1", features = ["float_roundtrip", "arbitrary_precision", "preserve_order", "raw_value"] }
+
+[dev-dependencies]
+criterion = { version = "0.7", default-features = false }
+proptest = { version = "1", default-features = false, features = ["std"] }

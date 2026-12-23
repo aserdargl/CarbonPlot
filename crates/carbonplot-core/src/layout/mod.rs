@@ -8,8 +8,6 @@ fn message(s: impl ToString) -> String {
 use crate::presentation::presentation_profile;
 use std::collections::HashMap;
 include!("model.rs");
-// Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_layout.rs:895-915
-// Source file SHA-256: 1371d783abdd235b11bbfac147aa8d9be01511e73b42c1a75e2f270818d06e35
 fn workspace_snapshot(recipe: &Recipe, analysis: Value) -> std::result::Result<Value, String> {
     recipe.validate()?;
     if analysis.get("ok").and_then(Value::as_bool) != Some(true)
@@ -69,9 +67,6 @@ struct WorkbookSeriesChange {
 }
 
 impl LayoutCore {
-    // Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_layout.rs:1652-1812
-    // Source file SHA-256: 1371d783abdd235b11bbfac147aa8d9be01511e73b42c1a75e2f270818d06e35
-
     pub fn new() -> Self {
         Self {
             document: Document::default(),

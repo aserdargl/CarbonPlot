@@ -1,5 +1,3 @@
-// Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_picking.rs:1-159
-// Source file SHA-256: b9500fc743191c6670ee1c273cf73fd5c7271afd87a1d654092f0477e1046f8d
 //! Retained source-space BVH. Only candidate selection changes; final screen
 //! distances and last-source tie breaking match the complete scan exactly.
 use crate::paint::{mapped, pick};

@@ -1,0 +1,55 @@
+name: Python wheels
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        package: [carbonplot-plot, carbonplot-py]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.10"
+      - uses: PyO3/maturin-action@v1
+        with:
+          manylinux: auto
+          args: --release --locked --out dist --manifest-path crates/${{ matrix.package }}/Cargo.toml
+      - name: Import the built wheel
+        shell: bash
+        run: |
+          python -m pip install numpy
+          python -m pip install --no-index dist/*.whl
+          if [ "${{ matrix.package }}" = carbonplot-py ]; then
+            python -c "import carbonplot_native as n; assert n.carbonplot_abi_version() == 1"
+          else
+            if [ "$RUNNER_OS" = Linux ]; then sudo apt-get install -y fonts-dejavu-core; fi
+            python -c "import carbonplot as cp; cp.plot([0, 1], [0, 1]).save('smoke.png')"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheel-${{ matrix.package }}-${{ matrix.os }}
+          path: dist/*.whl
+          if-no-files-found: error
+
+  attach:
+    if: github.event_name == 'release'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - run: gh release upload "$TAG" dist/*.whl --repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}

@@ -24,8 +24,6 @@ pub mod strip_plan;
 pub mod wide_stroke;
 
 use serde_json::Value;
-// Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_paint.rs:4-30
-// Source file SHA-256: 5ea3bb9cf0628819f64cd332a55a64646b4b41c6a742295b0acd5d9012461b2d
 /// Candidate visual cells in reverse painter order. Search the actual floating
 /// start coordinates, not a rounded division: shared edges select the last
 /// occupied cell exactly as QRectF's inclusive containment replay does.
@@ -70,8 +68,6 @@ fn heatmap_neighbors(row: Option<usize>, column: Option<usize>) -> Vec<(usize, u
     }
     result
 }
-// Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_paint.rs:45-80
-// Source file SHA-256: 5ea3bb9cf0628819f64cd332a55a64646b4b41c6a742295b0acd5d9012461b2d
 pub fn heatmap_colors(
     cells: &[Vec<Option<f64>>],
     stops: &[[u8; 3]],
@@ -124,8 +120,6 @@ pub fn heatmap_colors(
         .collect();
     (colors, [low, high])
 }
-// Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_paint.rs:184-189
-// Source file SHA-256: 5ea3bb9cf0628819f64cd332a55a64646b4b41c6a742295b0acd5d9012461b2d
 pub fn mapped(x: f64, y: f64, d: [f64; 4], r: [f64; 4]) -> [f64; 2] {
     [
         r[0] + ((x - d[0]) / (d[1] - d[0]).max(1e-12)) * r[2],
@@ -176,8 +170,6 @@ impl PathTileIndex {
             .map_or(ordinal, |rows| rows[ordinal])
     }
 }
-// Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_paint.rs:205-252
-// Source file SHA-256: 5ea3bb9cf0628819f64cd332a55a64646b4b41c6a742295b0acd5d9012461b2d
 /// Omit only segments whose X extent misses the padded viewport.
 /// Keep original endpoints (including crossings), ordering and NaN breaks.
 /// The caller restricts this to unfilled solid screen lines: dash phase and
@@ -229,8 +221,6 @@ pub fn clipped_points(
     }
     visible
 }
-// Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_paint.rs:253-279
-// Source file SHA-256: 5ea3bb9cf0628819f64cd332a55a64646b4b41c6a742295b0acd5d9012461b2d
 pub fn path_elements(
     points: impl Iterator<Item = Option<[f64; 2]>>,
     d: [f64; 4],
@@ -260,8 +250,6 @@ pub fn path_elements(
     }
     (elements, last_move)
 }
-// Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_paint.rs:294-445
-// Source file SHA-256: 5ea3bb9cf0628819f64cd332a55a64646b4b41c6a742295b0acd5d9012461b2d
 /// Series with at least this many markers in view use the sprite stamp path.
 /// Smaller series keep the exact recorded-primitive replay.
 pub const DENSE_STAMP_MIN_MARKERS: usize = 100_000;

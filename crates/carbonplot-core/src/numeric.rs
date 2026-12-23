@@ -1,5 +1,3 @@
-// Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/accurate_numeric.rs:8-64
-// Source file SHA-256: 95da3eef1f9afeefc5879860d9184759ca3e253042f83469ca90c32fc51e2812
 pub fn compensated(values: impl Iterator<Item = f64>) -> f64 {
     let (mut sum, mut correction) = (0.0_f64, 0.0);
     for value in values {
@@ -89,8 +87,6 @@ pub fn small_unit(magnitude: f64) -> f64 {
     }
 }
 
-// Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/accurate_numeric.rs:286-307
-// Source file SHA-256: 95da3eef1f9afeefc5879860d9184759ca3e253042f83469ca90c32fc51e2812
 // Ported only assertions for the three extracted functions; see PROVENANCE.md.
 #[cfg(test)]
 mod source_tests {

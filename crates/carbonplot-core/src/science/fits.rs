@@ -2,8 +2,6 @@
 #![allow(clippy::needless_range_loop)]
 use super::*;
 use crate::numeric::{positive_span, small_unit, tolerance_scale};
-// Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_science.rs:608-1450
-// Source file SHA-256: 3ab4066f2e10435f58d1631a4b9c16a4bfa586a62c62ef9602ad379e6d97ddbe
 // ============================================================================
 // 2. Linear, Polynomial & Nonlinear Levenberg-Marquardt Curve Fitting
 // ============================================================================

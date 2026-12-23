@@ -1,6 +1,4 @@
 use super::*;
-// Source: D:/MySoftware/Datenburg/rust/datenburg_accel/src/carbon_plot_main.rs:766-954
-// Source file SHA-256: 46695c4469d545fd554725854c8cb4f5db96dcf462dafd694794864f5c4dedbf
 pub(super) fn prepare_xyz(request: &Value, retain: bool) -> Result<Value, String> {
     let entries = request["entries"].as_array().ok_or("Expected XYZ series")?;
     let sources = entries

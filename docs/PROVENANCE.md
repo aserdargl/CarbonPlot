@@ -355,3 +355,74 @@ ayrıca `stage4b` binary'siyle debug/release çalıştırılabilir. Kaynak paint
 tek stamp unit testi core'da zaten taşınmıştır, değiştirilmemiştir.
 Yeni Python byte probe/harness'ı test girdileri üretir; orijinal host test
 dosyalarını import etmez. Kanıt ve kalan sınırlar: [STAGE4B_VALIDATION.md](STAGE4B_VALIDATION.md).
+
+## Dosya başına kaynak dizini
+
+Bu dizin, daha önce Rust dosyalarının içinde duran kaynak yorumlarının yerini alır.
+Sıra, dilimlerin dosyadaki sırasıdır. Yollar Datenburg deposunun köküne göredir;
+hash, taşıma anındaki tam kaynak dosyasının SHA-256 değeridir. Taşımadan sonra
+eklenen kod dizinde yer almaz. `presentation.rs` dosyasının hash'i yayınlanan
+wheel manifestine girdiği için kendi kaynak yorumunu korur.
+
+| Dosya | Kaynak | Satırlar | SHA-256 |
+|---|---|---|---|
+| crates/carbonplot-core/src/analysis.rs | rust/datenburg_accel/src/carbon_plot.rs | 3-875 | `c568bc6f3139ab5526a594f1e7abd752ab2e2b648814d2aa5e5fd1b9d977afd2` |
+| crates/carbonplot-core/src/analysis.rs | rust/datenburg_accel/src/carbon_plot.rs | 876-1702 | `c568bc6f3139ab5526a594f1e7abd752ab2e2b648814d2aa5e5fd1b9d977afd2` |
+| crates/carbonplot-core/src/analysis.rs | rust/datenburg_accel/src/carbon_plot.rs | 1703-1720 | `c568bc6f3139ab5526a594f1e7abd752ab2e2b648814d2aa5e5fd1b9d977afd2` |
+| crates/carbonplot-core/src/analysis.rs | rust/datenburg_accel/src/carbon_plot.rs | 1721-1923 | `c568bc6f3139ab5526a594f1e7abd752ab2e2b648814d2aa5e5fd1b9d977afd2` |
+| crates/carbonplot-core/src/axes.rs | rust/datenburg_accel/src/carbon_plot_axes.rs | 1-101 | `fa7da28aa8fd35298e3da67e690b350581e8f65b5e9b26c299205d3df3a222b6` |
+| crates/carbonplot-core/src/axes.rs | rust/datenburg_accel/src/carbon_plot_axes.rs | 102-663 | `fa7da28aa8fd35298e3da67e690b350581e8f65b5e9b26c299205d3df3a222b6` |
+| crates/carbonplot-core/src/axes.rs | rust/datenburg_accel/src/carbon_plot_axes.rs | 664-927 | `fa7da28aa8fd35298e3da67e690b350581e8f65b5e9b26c299205d3df3a222b6` |
+| crates/carbonplot-core/src/axes.rs | rust/datenburg_accel/src/carbon_plot_axes.rs | 928-1417 | `fa7da28aa8fd35298e3da67e690b350581e8f65b5e9b26c299205d3df3a222b6` |
+| crates/carbonplot-core/src/axes.rs | rust/datenburg_accel/src/carbon_plot_axes.rs | 1418-1633 | `fa7da28aa8fd35298e3da67e690b350581e8f65b5e9b26c299205d3df3a222b6` |
+| crates/carbonplot-core/src/coordinates.rs | rust/datenburg_accel/src/carbon_plot_coordinates.rs | 1-142 | `2f8cd6847e47904caae98bcf4f781b042e038797a885c3797b46b77ecf206ebe` |
+| crates/carbonplot-core/src/distribution.rs | rust/datenburg_accel/src/plot_distribution.rs | 5-203 | `219488d61bf9718ba95a1a2b3f3529d2f309c7bb1517663065aa6478fce7fce3` |
+| crates/carbonplot-core/src/distribution.rs | rust/datenburg_accel/src/plot_distribution.rs | 246-271 | `219488d61bf9718ba95a1a2b3f3529d2f309c7bb1517663065aa6478fce7fce3` |
+| crates/carbonplot-core/src/gpu3d.rs | rust/datenburg_accel/src/carbon_plot_gpu3d.rs | 1-68 | `7efa13f0aea8bb488290ed8df603f2c08d342a1f5bf15fe72c06f82328d9abcc` |
+| crates/carbonplot-core/src/labels.rs | rust/datenburg_accel/src/carbon_plot_labels.rs | 1-117 | `283a777d3106a3f912d000e08beae04c4684d69bf2aac3cf74377800d1be1e6f` |
+| crates/carbonplot-core/src/layout/mod.rs | rust/datenburg_accel/src/carbon_plot_layout.rs | 895-915 | `1371d783abdd235b11bbfac147aa8d9be01511e73b42c1a75e2f270818d06e35` |
+| crates/carbonplot-core/src/layout/mod.rs | rust/datenburg_accel/src/carbon_plot_layout.rs | 1652-1812 | `1371d783abdd235b11bbfac147aa8d9be01511e73b42c1a75e2f270818d06e35` |
+| crates/carbonplot-core/src/layout/model.rs | rust/datenburg_accel/src/carbon_plot_layout.rs | 3-836 | `1371d783abdd235b11bbfac147aa8d9be01511e73b42c1a75e2f270818d06e35` |
+| crates/carbonplot-core/src/layout/points.rs | rust/datenburg_accel/src/carbon_plot_transport.rs | 14-32 | `d62ef65d551f0a5fb6c221efa8d6ecfd63d3c278bce4675ce4f6246bbca46037` |
+| crates/carbonplot-core/src/layout/policy.rs | rust/datenburg_accel/src/carbon_plot_layout.rs | 918-951 | `1371d783abdd235b11bbfac147aa8d9be01511e73b42c1a75e2f270818d06e35` |
+| crates/carbonplot-core/src/layout/policy.rs | rust/datenburg_accel/src/carbon_plot_layout.rs | 1085-1144 | `1371d783abdd235b11bbfac147aa8d9be01511e73b42c1a75e2f270818d06e35` |
+| crates/carbonplot-core/src/layout/policy.rs | rust/datenburg_accel/src/carbon_plot_layout.rs | 1268-1651 | `1371d783abdd235b11bbfac147aa8d9be01511e73b42c1a75e2f270818d06e35` |
+| crates/carbonplot-core/src/layout/retained.rs | rust/datenburg_accel/src/carbon_plot_layout.rs | 1015-1073,1147-1266 | `1371d783abdd235b11bbfac147aa8d9be01511e73b42c1a75e2f270818d06e35` |
+| crates/carbonplot-core/src/layout/style.rs | rust/datenburg_accel/src/carbon_plot_layout.rs | 954-1012 | `1371d783abdd235b11bbfac147aa8d9be01511e73b42c1a75e2f270818d06e35` |
+| crates/carbonplot-core/src/layout/tests.rs | rust/datenburg_accel/src/carbon_plot_layout.rs | 1814-2083 | `1371d783abdd235b11bbfac147aa8d9be01511e73b42c1a75e2f270818d06e35` |
+| crates/carbonplot-core/src/main_plot.rs | rust/datenburg_accel/src/carbon_plot_main.rs | 1-223 | `46695c4469d545fd554725854c8cb4f5db96dcf462dafd694794864f5c4dedbf` |
+| crates/carbonplot-core/src/main_plot.rs | rust/datenburg_accel/src/carbon_plot_main.rs | 224-533 | `46695c4469d545fd554725854c8cb4f5db96dcf462dafd694794864f5c4dedbf` |
+| crates/carbonplot-core/src/main_plot.rs | rust/datenburg_accel/src/carbon_plot_main.rs | 534-765 | `46695c4469d545fd554725854c8cb4f5db96dcf462dafd694794864f5c4dedbf` |
+| crates/carbonplot-core/src/main_plot/xyz.rs | rust/datenburg_accel/src/carbon_plot_main.rs | 766-954 | `46695c4469d545fd554725854c8cb4f5db96dcf462dafd694794864f5c4dedbf` |
+| crates/carbonplot-core/src/navigation.rs | rust/datenburg_accel/src/carbon_plot_navigation.rs | 6-23 | `a2aa95e855187f290d0a5f16aaeab868bf1ca120f2c9f917e06690ce3f3a2c72` |
+| crates/carbonplot-core/src/navigation.rs | rust/datenburg_accel/src/carbon_plot_navigation_tests.rs | 1-40 | `c39564937cb49131e4ac616ec637461036576b840058317ce18bae50d953dbf9` |
+| crates/carbonplot-core/src/numeric.rs | rust/datenburg_accel/src/accurate_numeric.rs | 8-64 | `95da3eef1f9afeefc5879860d9184759ca3e253042f83469ca90c32fc51e2812` |
+| crates/carbonplot-core/src/numeric.rs | rust/datenburg_accel/src/accurate_numeric.rs | 286-307 | `95da3eef1f9afeefc5879860d9184759ca3e253042f83469ca90c32fc51e2812` |
+| crates/carbonplot-core/src/paint.rs | rust/datenburg_accel/src/carbon_plot_paint.rs | 4-30 | `5ea3bb9cf0628819f64cd332a55a64646b4b41c6a742295b0acd5d9012461b2d` |
+| crates/carbonplot-core/src/paint.rs | rust/datenburg_accel/src/carbon_plot_paint.rs | 45-80 | `5ea3bb9cf0628819f64cd332a55a64646b4b41c6a742295b0acd5d9012461b2d` |
+| crates/carbonplot-core/src/paint.rs | rust/datenburg_accel/src/carbon_plot_paint.rs | 184-189 | `5ea3bb9cf0628819f64cd332a55a64646b4b41c6a742295b0acd5d9012461b2d` |
+| crates/carbonplot-core/src/paint.rs | rust/datenburg_accel/src/carbon_plot_paint.rs | 205-252 | `5ea3bb9cf0628819f64cd332a55a64646b4b41c6a742295b0acd5d9012461b2d` |
+| crates/carbonplot-core/src/paint.rs | rust/datenburg_accel/src/carbon_plot_paint.rs | 253-279 | `5ea3bb9cf0628819f64cd332a55a64646b4b41c6a742295b0acd5d9012461b2d` |
+| crates/carbonplot-core/src/paint.rs | rust/datenburg_accel/src/carbon_plot_paint.rs | 294-445 | `5ea3bb9cf0628819f64cd332a55a64646b4b41c6a742295b0acd5d9012461b2d` |
+| crates/carbonplot-core/src/picking.rs | rust/datenburg_accel/src/carbon_plot_picking.rs | 1-159 | `b9500fc743191c6670ee1c273cf73fd5c7271afd87a1d654092f0477e1046f8d` |
+| crates/carbonplot-core/src/scene3d/api.rs | rust/datenburg_accel/src/carbon_plot_3d.rs | 1181-1448 | `1c2afd39ec45302f2afd3b32a011c7d57a809fe441df4235bf7f8291b0c7bb96` |
+| crates/carbonplot-core/src/scene3d/mod.rs | rust/datenburg_accel/src/carbon_plot_3d.rs | 6-296 | `1c2afd39ec45302f2afd3b32a011c7d57a809fe441df4235bf7f8291b0c7bb96` |
+| crates/carbonplot-core/src/scene3d/mod.rs | rust/datenburg_accel/src/carbon_plot_3d.rs | 1449-1532 | `1c2afd39ec45302f2afd3b32a011c7d57a809fe441df4235bf7f8291b0c7bb96` |
+| crates/carbonplot-core/src/scene3d/raster.rs | rust/datenburg_accel/src/carbon_plot_3d.rs | 806-1180 | `1c2afd39ec45302f2afd3b32a011c7d57a809fe441df4235bf7f8291b0c7bb96` |
+| crates/carbonplot-core/src/scene3d/topology.rs | rust/datenburg_accel/src/carbon_plot_3d.rs | 297-805 | `1c2afd39ec45302f2afd3b32a011c7d57a809fe441df4235bf7f8291b0c7bb96` |
+| crates/carbonplot-core/src/science/field.rs | rust/datenburg_accel/src/carbon_plot_science.rs | 1451-2289 | `3ab4066f2e10435f58d1631a4b9c16a4bfa586a62c62ef9602ad379e6d97ddbe` |
+| crates/carbonplot-core/src/science/fits.rs | rust/datenburg_accel/src/carbon_plot_science.rs | 608-1450 | `3ab4066f2e10435f58d1631a4b9c16a4bfa586a62c62ef9602ad379e6d97ddbe` |
+| crates/carbonplot-core/src/science/groups.rs | rust/datenburg_accel/src/carbon_plot_science.rs | 111-607 | `3ab4066f2e10435f58d1631a4b9c16a4bfa586a62c62ef9602ad379e6d97ddbe` |
+| crates/carbonplot-core/src/science/mod.rs | rust/datenburg_accel/src/carbon_plot_science.rs | 13-110 | `3ab4066f2e10435f58d1631a4b9c16a4bfa586a62c62ef9602ad379e6d97ddbe` |
+| crates/carbonplot-core/src/science/mod.rs | rust/datenburg_accel/src/carbon_plot_science.rs | 2290-2374 | `3ab4066f2e10435f58d1631a4b9c16a4bfa586a62c62ef9602ad379e6d97ddbe` |
+| crates/carbonplot-core/src/science/mod.rs | rust/datenburg_accel/src/carbon_plot_science.rs | 2375-2575 | `3ab4066f2e10435f58d1631a4b9c16a4bfa586a62c62ef9602ad379e6d97ddbe` |
+| crates/carbonplot-core/src/workbook/mod.rs | rust/datenburg_accel/src/carbon_plot_workbook.rs | 311-314 | `5cd0d3f15faa284a5064593a5dec86844ca74ff09bfbb2dcee8a58234de76af6` |
+| crates/carbonplot-core/src/workbook/mod.rs | rust/datenburg_accel/src/carbon_plot_workbook.rs | 453-507 | `5cd0d3f15faa284a5064593a5dec86844ca74ff09bfbb2dcee8a58234de76af6` |
+| crates/carbonplot-core/src/workbook/mod.rs | rust/datenburg_accel/src/carbon_plot_workbook.rs | 509-648 | `5cd0d3f15faa284a5064593a5dec86844ca74ff09bfbb2dcee8a58234de76af6` |
+| crates/carbonplot-core/src/workbook/model.rs | rust/datenburg_accel/src/carbon_plot_workbook.rs | 3-309 | `5cd0d3f15faa284a5064593a5dec86844ca74ff09bfbb2dcee8a58234de76af6` |
+| crates/carbonplot-core/src/workbook/ranges.rs | rust/datenburg_accel/src/carbon_plot_workbook.rs | 316-431 | `5cd0d3f15faa284a5064593a5dec86844ca74ff09bfbb2dcee8a58234de76af6` |
+| crates/carbonplot-py/src/layout.rs | rust/datenburg_accel/src/carbon_plot_layout.rs | 1074-1079,1146-1173,1194-1201 | `1371d783abdd235b11bbfac147aa8d9be01511e73b42c1a75e2f270818d06e35` |
+| crates/carbonplot-qt-codec/src/lib.rs | rust/datenburg_accel/src/carbon_plot_paint.rs | 82-183 | `5ea3bb9cf0628819f64cd332a55a64646b4b41c6a742295b0acd5d9012461b2d` |
+| crates/carbonplot-qt-codec/src/lib.rs | rust/datenburg_accel/src/carbon_plot_paint.rs | 190-204 | `5ea3bb9cf0628819f64cd332a55a64646b4b41c6a742295b0acd5d9012461b2d` |
+| crates/carbonplot-qt-codec/src/lib.rs | rust/datenburg_accel/src/carbon_plot_paint.rs | 205-279 | `5ea3bb9cf0628819f64cd332a55a64646b4b41c6a742295b0acd5d9012461b2d` |
+| crates/carbonplot-qt-codec/src/lib.rs | rust/datenburg_accel/src/carbon_plot_paint.rs | 280-292 | `5ea3bb9cf0628819f64cd332a55a64646b4b41c6a742295b0acd5d9012461b2d` |
