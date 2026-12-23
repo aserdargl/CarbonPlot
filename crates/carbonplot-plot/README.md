@@ -20,7 +20,11 @@ fig.save("waves.png")
 | `contour(z, x=None, y=None, levels=10)` | Filled contours |
 | `grid(figures, columns=2)` | Several figures on one page |
 
-`plot` takes `x_err` and `y_err` for error bars and `x_scale="log"` or `y_scale="log"` for logarithmic axes. NaN breaks a line and is left out of statistics.
+`plot` takes `x_err` and `y_err` for error bars. NaN breaks a line and is left out of statistics.
+
+`x_scale` and `y_scale` accept `log` and `symlog`, which is linear near zero and also shows negative values. A statistical chart or fit on a `log` axis reports zero or negative values as an error. `xlim=(low, high)` and `ylim` fix the visible range.
+
+`heatmap` and `contour` take `colors`: `blues`, `viridis`, `gray`, `red_blue` or a list of `#rrggbb` colors. Figures compare directly when they share `limits` in `heatmap`, or band edges in `contour`, such as `levels=[0, 5, 10]`.
 
 The legend moves to the spot that covers the least data. When every spot covers some, `legend="outside_right"` places it beside the plot. `top_right`, `top_left`, `bottom_right` and `bottom_left` fix a corner, and `hidden` leaves it out.
 

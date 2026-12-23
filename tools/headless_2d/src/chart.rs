@@ -8,8 +8,10 @@ use super::{
     LineView, MarkerStyle,
 };
 use carbonplot_core::{
-    axes::main_grid_ticks,
-    main_plot::{histogram_bar, series_color, AxisScale, PlotKind, PlotResult, SeriesGeometry},
+    axes::{main_grid_ticks, tick_labels},
+    main_plot::{
+        scaled_histogram_bar, series_color, AxisScale, PlotKind, PlotResult, SeriesGeometry,
+    },
     paint::{
         hairline::RasterImage,
         mapped,
@@ -429,24 +431,41 @@ impl<'a> Chart<'a> {
             let major = (0..names.len()).map(|index| index as f64).filter(inside);
             return (major.collect(), Vec::new());
         }
-        if self.scales[axis] == AxisScale::Log10 {
-            if let Some(ticks) = decade_ticks(low, high, size[axis]) {
-                return ticks;
-            }
+        let ticks = match self.scales[axis] {
+            AxisScale::Linear => None,
+            AxisScale::Log10 => decade_ticks(low, high, size[axis]),
+            AxisScale::SymLog(threshold) => symlog_ticks(threshold, low, high, size[axis]),
+        };
+        if let Some(ticks) = ticks {
+            return ticks;
         }
         let name = ["x", "y"][axis];
         main_grid_ticks(&self.grid, name, low, high, size[0], size[1])
     }
 
-    fn tick_run(&self, axis: usize, value: f64, pixels: f32, category_width: f32) -> GlyphRun {
-        match self.categories.as_ref().filter(|_| axis == 0) {
-            Some(names) => {
-                let name = names.get(value as usize).map_or("", String::as_str);
-                self.font
-                    .run(&self.ellipsize(name, pixels, category_width), pixels)
-            }
-            None => self.font.run(&self.scales[axis].label(value), pixels),
-        }
+    fn tick_runs(
+        &self,
+        axis: usize,
+        ticks: &[f64],
+        pixels: f32,
+        category_width: f32,
+    ) -> Vec<GlyphRun> {
+        let names = self.categories.as_ref().filter(|_| axis == 0);
+        let labels: Vec<_> = match (names, self.scales[axis]) {
+            (Some(names), _) => ticks
+                .iter()
+                .map(|&value| {
+                    let name = names.get(value as usize).map_or("", String::as_str);
+                    self.ellipsize(name, pixels, category_width)
+                })
+                .collect(),
+            (None, AxisScale::Linear) => tick_labels(ticks),
+            (None, scale) => ticks.iter().map(|&v| scale.label(v)).collect(),
+        };
+        labels
+            .iter()
+            .map(|text| self.font.run(text, pixels))
+            .collect()
     }
 
     /// Shorten `name` with an ellipsis until it fits in `width` pixels.
@@ -487,9 +506,10 @@ impl<'a> Chart<'a> {
             domain,
             [width - 90.0, height - top - bottom].map(f64::from),
         );
-        let tick_width = y_ticks
+        let tick_width = self
+            .tick_runs(1, &y_ticks, tick_size, 0.0)
             .iter()
-            .map(|&v| self.font.run(&self.scales[1].label(v), tick_size).width())
+            .map(GlyphRun::width)
             .fold(0.0_f32, f32::max);
         let left = (label_height + tick_width + 28.0 + AXIS_TITLE_GAP).max(68.0);
         let beside = if options.legend_position == LegendPosition::OutsideRight {
@@ -502,11 +522,8 @@ impl<'a> Chart<'a> {
         };
         let right = self.field.as_ref().map_or(beside, |field| {
             let ticks = self.colorbar_ticks(field, height - top - bottom);
-            let labels = ticks.iter().map(|&v| {
-                self.font
-                    .run(&AxisScale::Linear.label(v), tick_size)
-                    .width()
-            });
+            let labels = tick_labels(&ticks).into_iter();
+            let labels = labels.map(|text| self.font.run(&text, tick_size).width());
             COLORBAR_GAP + COLORBAR_WIDTH + 14.0 + labels.fold(0.0_f32, f32::max)
         });
         let plot = Rect::from_ltrb(left, top, width - right, height - bottom)
@@ -573,7 +590,8 @@ impl<'a> Chart<'a> {
         for axis in [1, 0] {
             let (major, _) = self.ticks(axis, domain, size);
             let vertical = axis == 0;
-            for value in major {
+            let labels = self.tick_runs(axis, &major, tick_size, category_width);
+            for (value, run) in major.into_iter().zip(labels) {
                 let [x, y] = if vertical {
                     position(value, domain[2])
                 } else {
@@ -605,7 +623,6 @@ impl<'a> Chart<'a> {
                     None,
                     options.antialias,
                 )?;
-                let run = self.tick_run(axis, value, tick_size, category_width);
                 let text = if vertical {
                     [
                         x - f64::from(run.width()) * 0.5,
@@ -690,7 +707,8 @@ impl<'a> Chart<'a> {
                     let opacity = if self.series.len() > 1 { 0.5 } else { 0.8 };
                     for (edge, &count) in edges.windows(2).zip(counts) {
                         if count > 0 {
-                            bar(target, histogram_bar(edge), count as f64, opacity);
+                            let sides = scaled_histogram_bar(edge, self.scales[0]);
+                            bar(target, sides, count as f64, opacity);
                         }
                     }
                     None
@@ -906,7 +924,8 @@ impl<'a> Chart<'a> {
         field.paint_colorbar(target, bar, scale);
         let [low, high] = field.limits();
         let baseline = self.font.baseline_offset(tick_size);
-        for value in self.colorbar_ticks(field, plot.height()) {
+        let ticks = self.colorbar_ticks(field, plot.height());
+        for (&value, label) in ticks.iter().zip(tick_labels(&ticks)) {
             let fraction = ((value - low) / (high - low)) as f32;
             let y = f64::from(bar.bottom() - fraction * bar.height());
             let right = f64::from(bar.right());
@@ -919,7 +938,7 @@ impl<'a> Chart<'a> {
                 None,
                 self.options.antialias,
             )?;
-            let run = self.font.run(&AxisScale::Linear.label(value), tick_size);
+            let run = self.font.run(&label, tick_size);
             target.text(
                 &self.font,
                 &run,
@@ -1323,19 +1342,10 @@ impl FrameTarget {
                 }
             }
             Self::Vector(page) => {
-                for [x, y] in points {
-                    let placement = Transform::from_translate(x, y);
-                    let placed = path
-                        .clone()
-                        .transform(placement)
-                        .ok_or("Invalid marker location")?;
-                    if let Some(outline) = style.outline {
-                        page.fill_clipped(placed.clone(), color, clip);
-                        page.stroke(placed, outline, f64::from(style.outline_width), None, clip);
-                    } else {
-                        page.fill_clipped(placed, color, clip);
-                    }
-                }
+                let outline = style
+                    .outline
+                    .map(|color| (color, f64::from(style.outline_width)));
+                page.markers(path.clone(), color, outline, points.collect(), clip);
             }
         }
         Ok(())
@@ -1484,6 +1494,29 @@ fn decade_ticks(low: f64, high: f64, pixels: f64) -> Option<(Vec<f64>, Vec<f64>)
     Some((major, minor))
 }
 
+/// Zero and the powers of ten beyond the linear part of a symmetric log axis.
+fn symlog_ticks(threshold: f64, low: f64, high: f64, pixels: f64) -> Option<(Vec<f64>, Vec<f64>)> {
+    let scale = AxisScale::SymLog(threshold);
+    let largest = scale.invert(low.abs().max(high.abs())).log10();
+    let first = threshold.log10().ceil();
+    if !largest.is_finite() {
+        return None;
+    }
+    let decades = (0..=600).map(|i| first + f64::from(i));
+    let decades: Vec<_> = decades.take_while(|d| *d <= largest + 1e-9).collect();
+    let most = (pixels / 90.0).max(1.0);
+    let step = (decades.len() as f64 / most).ceil().max(1.0) as usize;
+    let positive: Vec<_> = decades
+        .iter()
+        .step_by(step)
+        .map(|d| scale.transform(10_f64.powf(*d)))
+        .collect();
+    let all = positive.iter().rev().map(|v| -v).chain([0.0]);
+    let all = all.chain(positive.iter().copied());
+    let major: Vec<_> = all.filter(|v| (low..=high).contains(v)).collect();
+    (major.len() >= 2).then_some((major, Vec::new()))
+}
+
 /// Transformed bounds with room for markers, caps, outliers and bar tops at the
 /// edge. Plain lines keep the exact data limits.
 fn padded_bounds(plot: &PlotResult<'_>) -> [f64; 4] {
@@ -1607,6 +1640,12 @@ mod tests {
         let (major, _) = decade_ticks(0.1, 0.9, 600.0).unwrap();
         assert_eq!(major, [2_f64.log10(), 5_f64.log10()]);
         assert!(decade_ticks(0.8, 0.9, 600.0).is_none());
+        let scale = AxisScale::SymLog(1.0);
+        let end = scale.transform(1000.0);
+        let (major, _) = symlog_ticks(1.0, -end, end, 900.0).unwrap();
+        let labels: Vec<_> = major.iter().map(|&v| scale.label(v)).collect();
+        let expected = "-1000 -100 -10 -1 0 1 10 100 1000";
+        assert_eq!(labels.join(" "), expected);
     }
 
     #[cfg(windows)]
@@ -1782,6 +1821,11 @@ mod tests {
                 ..style
             };
             assert!(Chart::from_field(&field, &font, &options, &contour).is_ok());
+            let levels = crate::FieldOptions {
+                style: crate::FieldStyle::Levels(vec![0., 0.5, 2.]),
+                ..contour.clone()
+            };
+            assert!(Chart::from_field(&field, &font, &options, &levels).is_ok());
             let single = FieldRequest {
                 x: &[0.],
                 y: &[0.],
@@ -1910,14 +1954,10 @@ mod tests {
             .lines()
             .filter(|line| line.contains("fill=\"#2563eb\""))
             .collect();
-        assert_eq!(fills.len(), 3);
-        assert_eq!(
-            fills
-                .iter()
-                .filter(|line| line.contains("clip-path="))
-                .count(),
-            2
-        );
+        // One definition for both visible points, and the legend sample.
+        assert_eq!(fills.len(), 2);
+        assert_eq!(svg.matches("<use ").count(), 3);
+        assert_eq!(svg.matches("<g clip-path=").count(), 1);
         assert!(!svg.contains("stroke=\"#2563eb\""));
         let raster = chart.render(None).unwrap();
         let [left, top, width, height] = chart.plot_bounds(None).unwrap();

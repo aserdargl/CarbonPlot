@@ -1,3 +1,4 @@
+use flate2::{write::ZlibEncoder, Compression};
 use std::{
     collections::BTreeSet,
     fmt::Write as _,
@@ -18,6 +19,13 @@ struct Shape {
     color: Color,
     stroke: Option<(f64, Option<[f64; 2]>)>,
     clip: Option<Rect>,
+    markers: Option<Markers>,
+}
+
+/// Copies of a filled path, stored once in the file.
+struct Markers {
+    outline: Option<(Color, f64)>,
+    at: Vec<[f32; 2]>,
 }
 
 impl VectorPage {
@@ -39,6 +47,25 @@ impl VectorPage {
             color,
             stroke: None,
             clip,
+            markers: None,
+        });
+    }
+
+    /// Draw `path` moved to every position.
+    pub fn markers(
+        &mut self,
+        path: Path,
+        color: Color,
+        outline: Option<(Color, f64)>,
+        at: Vec<[f32; 2]>,
+        clip: Option<Rect>,
+    ) {
+        self.shapes.push(Shape {
+            path,
+            color,
+            stroke: None,
+            clip,
+            markers: Some(Markers { outline, at }),
         });
     }
 
@@ -55,13 +82,20 @@ impl VectorPage {
             color,
             stroke: Some((width, dash)),
             clip,
+            markers: None,
         });
     }
 
     /// Add another page's shapes at an offset.
     pub fn append(&mut self, page: Self, [x, y]: [f32; 2]) -> Option<()> {
         for mut shape in page.shapes {
-            shape.path = shape.path.transform(Transform::from_translate(x, y))?;
+            if let Some(markers) = &mut shape.markers {
+                for at in &mut markers.at {
+                    *at = [at[0] + x, at[1] + y];
+                }
+            } else {
+                shape.path = shape.path.transform(Transform::from_translate(x, y))?;
+            }
             shape.clip = match shape.clip {
                 Some(rect) => Some(rect.transform(Transform::from_translate(x, y))?),
                 None => None,
@@ -75,7 +109,7 @@ impl VectorPage {
         let [width, height] = self.size;
         writeln!(
             output,
-            r#"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}">"#
+            r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="{width}" height="{height}" viewBox="0 0 {width} {height}">"#
         )?;
         let mut data = String::new();
         if let Some(clip) = clip {
@@ -88,7 +122,7 @@ impl VectorPage {
         // Shapes of one chart share a few clips. Definitions stay inside
         // `defs` because Qt's SVG viewer paints them elsewhere.
         let mut clips: Vec<Rect> = Vec::new();
-        for shape in &self.shapes {
+        for (number, shape) in self.shapes.iter().enumerate() {
             let mut clip_id = None;
             if let Some(clip) = shape.clip {
                 let known = clips.iter().rposition(|rect| *rect == clip);
@@ -110,6 +144,33 @@ impl VectorPage {
             svg_path(&mut data, &shape.path);
             let [r, g, b, a] = shape.color;
             let alpha = f64::from(a) / 255.0;
+            if let Some(markers) = &shape.markers {
+                write!(
+                    output,
+                    r##"<defs><path id="marker-{number}" d="{data}" fill="#{r:02x}{g:02x}{b:02x}" fill-opacity="{alpha}""##
+                )?;
+                if let Some(([r, g, b, a], width)) = markers.outline {
+                    let alpha = f64::from(a) / 255.0;
+                    write!(
+                        output,
+                        r##" stroke="#{r:02x}{g:02x}{b:02x}" stroke-opacity="{alpha}" stroke-width="{width}" stroke-linejoin="bevel""##
+                    )?;
+                }
+                writeln!(output, "/></defs>")?;
+                match clip_id {
+                    Some(index) => writeln!(output, r#"<g clip-path="url(#clip-{index})">"#)?,
+                    None => writeln!(output, "<g>")?,
+                }
+                // Older viewers read only the `xlink` form of the reference.
+                for [x, y] in &markers.at {
+                    writeln!(
+                        output,
+                        r##"<use xlink:href="#marker-{number}" x="{x}" y="{y}"/>"##
+                    )?;
+                }
+                writeln!(output, "</g>")?;
+                continue;
+            }
             write!(output, r##"<path d="{data}""##)?;
             if let Some((width, dash)) = shape.stroke {
                 write!(
@@ -150,6 +211,7 @@ impl VectorPage {
             stream.push_str("W n\n");
         }
         let mut states = BTreeSet::new();
+        let mut forms = Vec::new();
         for shape in &self.shapes {
             let [r, g, b, a] = shape.color;
             states.insert(a);
@@ -165,6 +227,33 @@ impl VectorPage {
                 );
             }
             let [r, g, b] = [r, g, b].map(|v| f64::from(v) / 255.0);
+            if let Some(markers) = &shape.markers {
+                let mut form = String::new();
+                let _ = writeln!(form, "{r} {g} {b} rg");
+                pdf_path(&mut form, &shape.path);
+                form.push_str("f\n");
+                if let Some(([r, g, b, a], width)) = markers.outline {
+                    states.insert(a);
+                    let [r, g, b] = [r, g, b].map(|v| f64::from(v) / 255.0);
+                    let _ = writeln!(form, "/A{a} gs {r} {g} {b} RG {width} w 2 j");
+                    pdf_path(&mut form, &shape.path);
+                    form.push_str("S\n");
+                }
+                let bounds = shape.path.bounds();
+                let margin = markers.outline.map_or(0.0, |(_, width)| width as f32);
+                let sides = [
+                    bounds.left() - margin,
+                    bounds.top() - margin,
+                    bounds.right() + margin,
+                    bounds.bottom() + margin,
+                ];
+                for [x, y] in &markers.at {
+                    let _ = writeln!(stream, "q 1 0 0 1 {x} {y} cm /M{} Do Q", forms.len());
+                }
+                stream.push_str("Q\n");
+                forms.push((form, sides));
+                continue;
+            }
             let stroke = shape.stroke;
             if let Some((width, dash)) = stroke {
                 let _ = writeln!(stream, "{r} {g} {b} RG {width} w 2 J 2 j");
@@ -185,10 +274,15 @@ impl VectorPage {
                 "/A{a} << /Type /ExtGState /CA {alpha} /ca {alpha} >> "
             );
         }
-        let page = format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {} {}] /Resources << /ExtGState << {resources} >> >> /Contents 4 0 R >>",
+        let states = format!("/ExtGState << {resources} >>");
+        let mut names = String::new();
+        for index in 0..forms.len() {
+            let _ = write!(names, "/M{index} {} 0 R ", index + 5);
+        }
+        let page = format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {} {}] /Resources << {states} /XObject << {names}>> >> /Contents 4 0 R >>",
             width * points, height * points);
         let mut pdf = b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n".to_vec();
-        let mut offsets = Vec::with_capacity(4);
+        let mut offsets = Vec::with_capacity(4 + forms.len());
         for (index, body) in [
             "<< /Type /Catalog /Pages 2 0 R >>",
             "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
@@ -201,20 +295,48 @@ impl VectorPage {
             writeln!(pdf, "{} 0 obj\n{body}\nendobj", index + 1)?;
         }
         offsets.push(pdf.len());
-        writeln!(pdf, "4 0 obj\n<< /Length {} >>\nstream", stream.len())?;
-        pdf.extend_from_slice(stream.as_bytes());
-        pdf.extend_from_slice(b"endstream\nendobj\n");
+        pdf_stream(&mut pdf, 4, "", &stream)?;
+        for (index, (form, [l, t, r, b])) in forms.iter().enumerate() {
+            offsets.push(pdf.len());
+            let entries = format!(
+                "/Type /XObject /Subtype /Form /BBox [{l} {t} {r} {b}] /Resources << {states} >> "
+            );
+            pdf_stream(&mut pdf, index + 5, &entries, form)?;
+        }
         let xref = pdf.len();
-        writeln!(pdf, "xref\n0 5\n0000000000 65535 f ")?;
+        let count = offsets.len() + 1;
+        writeln!(pdf, "xref\n0 {count}\n0000000000 65535 f ")?;
         for offset in offsets {
             writeln!(pdf, "{offset:010} 00000 n ")?;
         }
         writeln!(
             pdf,
-            "trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF"
+            "trailer\n<< /Size {count} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF"
         )?;
         output.write_all(&pdf)
     }
+}
+
+/// Streams longer than a short page are compressed.
+fn pdf_stream(pdf: &mut Vec<u8>, number: usize, entries: &str, text: &str) -> io::Result<()> {
+    let mut data = text.as_bytes();
+    let packed;
+    let mut filter = "";
+    if data.len() > 4096 {
+        let mut encoder = ZlibEncoder::new(Vec::new(), Compression::default());
+        encoder.write_all(data)?;
+        packed = encoder.finish()?;
+        data = &packed;
+        filter = "/Filter /FlateDecode ";
+    }
+    writeln!(
+        pdf,
+        "{number} 0 obj\n<< {entries}{filter}/Length {} >>\nstream",
+        data.len()
+    )?;
+    pdf.extend_from_slice(data);
+    pdf.extend_from_slice(b"\nendstream\nendobj\n");
+    Ok(())
 }
 
 fn svg_path(data: &mut String, path: &Path) {

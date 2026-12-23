@@ -101,6 +101,7 @@ version = "0.2.0"
 dependencies = [
  "carbonplot-core",
  "criterion",
+ "flate2",
  "png",
  "rayon",
  "rustybuzz",

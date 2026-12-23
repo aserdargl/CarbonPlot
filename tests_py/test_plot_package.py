@@ -101,3 +101,53 @@ def test_stub_matches_the_module():
     for member, node in pairs:
         declared = [a.arg for a in node.args.args + node.args.kwonlyargs]
         assert list(inspect.signature(member).parameters) == declared, node.name
+
+
+def test_silent_losses_are_errors():
+    z = np.arange(6.0).reshape(2, 3)
+    for message, call in [
+        ("x has 2 values but z has 3 columns", lambda: cp.heatmap(z, [0, 1], [0, 1, 2])),
+        ("log axis", lambda: cp.summary({"a": [-1, 1, 10]}, y_scale="log")),
+        ("log axis", lambda: cp.summary({"a": [0, 1, 10]}, kind="histogram", x_scale="log")),
+        ("log axis", lambda: cp.plot([1, 2, 3], [0, 1, 2], kind="scatter_fit", y_scale="log")),
+        ("different x values", lambda: cp.plot([1, 1, 1], [0, 1, 2], kind="scatter_fit")),
+        ("different x values", lambda: cp.plot([1], [0], kind="scatter_fit")),
+        ("xlim", lambda: cp.plot([1, 2], [1, 2], xlim=(2, 1))),
+        ("ylim", lambda: cp.plot([1, 2], [1, 2], y_scale="log", ylim=(0, 1))),
+        ("levels", lambda: cp.contour(z, levels=[1, 1])),
+        ("color", lambda: cp.heatmap(z, colors="rainbow")),
+        ("two colors", lambda: cp.heatmap(z, colors=["#ffffff"])),
+    ]:
+        with pytest.raises(ValueError, match=message):
+            call()
+    # NaN is the documented way to mark missing data.
+    cp.summary({"a": [np.nan, 1, 10]}, y_scale="log")
+
+
+def test_limits_scales_and_shared_contour_levels():
+    x = np.linspace(-1000, 1000, 101)
+    whole = cp.plot(x, x)
+    assert whole.to_svg() != cp.plot(x, x, xlim=(-10, 10)).to_svg()
+    assert cp.plot(x, x, x_scale="symlog", y_scale="symlog", ylim=(-10, 10)).to_png()
+    z = np.arange(12.0).reshape(3, 4)
+    for colors in ["blues", "viridis", "gray", "red_blue", ["#ff0000", "#0000ff"]]:
+        assert cp.contour(z, levels=[0, 4, 20], colors=colors).to_png()
+    assert png_size(cp.grid([whole]).to_png()) == (1200, 800)
+
+
+def test_large_vector_files_stay_small():
+    rng = np.random.default_rng(0)
+    scatter = cp.plot(rng.random(20_000), rng.random(20_000), kind="scatter")
+    assert len(scatter.to_svg()) < 2_000_000
+    smooth = cp.contour(np.hypot(*np.mgrid[-1:1:200j, -1:1:200j]))
+    assert len(smooth.to_svg()) < 2_000_000
+    assert scatter.to_pdf().startswith(b"%PDF") and len(scatter.to_pdf()) < 1_000_000
+
+
+def test_a_failed_save_keeps_the_old_file(tmp_path):
+    figure = cp.plot([0, 1], [0, 1])
+    figure.save(tmp_path / "a.svg")
+    figure.save(tmp_path / "a.svg")
+    assert [p.name for p in tmp_path.iterdir()] == ["a.svg"]
+    with pytest.raises(OSError):
+        figure.save(tmp_path / "missing" / "a.svg")

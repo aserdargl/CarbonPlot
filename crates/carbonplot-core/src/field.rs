@@ -99,6 +99,9 @@ impl<'a> FieldRequest<'a> {
 
 type Vertex = [f64; 3];
 
+/// About 2 GB of polygons.
+const MOST_PIECES: usize = 16_000_000;
+
 /// Keep the part of a convex polygon where `sign * (z - level) >= 0`.
 fn clip(polygon: &[Vertex], level: f64, sign: f64, output: &mut Vec<Vertex>) {
     output.clear();
@@ -141,14 +144,9 @@ impl Field<'_> {
     /// Build `bands` equal value bands. Cells with a missing corner stay empty.
     ///
     /// Each cell is split into four triangles around its mean value, which
-    /// resolves saddles without a directional bias.
+    /// resolves saddles without a directional bias. A cell inside one band
+    /// stays whole.
     pub fn contours(&self, bands: usize) -> Result<Contours> {
-        let FieldRequest { x, y, z } = self.request;
-        for (axis, centers) in [(Axis::X, x), (Axis::Y, y)] {
-            if centers.len() < 2 {
-                return Err(error(InputCode::InvalidSpan, Some(axis), None));
-            }
-        }
         if !(1..=256).contains(&bands) {
             return Err(Error::Axes(
                 "Expected between 1 and 256 contour bands".into(),
@@ -160,6 +158,30 @@ impl Field<'_> {
             .map(|i| crate::numeric::lerp(low, high, i as f64 / bands as f64))
             .collect();
         levels[bands] = high;
+        self.contours_at(levels)
+    }
+
+    /// Build bands between the given increasing `levels`. Values outside them
+    /// stay empty, so several fields can share one set of levels.
+    pub fn contours_at(&self, levels: Vec<f64>) -> Result<Contours> {
+        let FieldRequest { x, y, z } = self.request;
+        for (axis, centers) in [(Axis::X, x), (Axis::Y, y)] {
+            if centers.len() < 2 {
+                return Err(error(InputCode::InvalidSpan, Some(axis), None));
+            }
+        }
+        let flat = self.range[0] == self.range[1] && levels == [self.range[0]; 2];
+        if !(2..=257).contains(&levels.len())
+            || levels.iter().any(|v| !v.is_finite())
+            || !flat && levels.windows(2).any(|p| p[0] >= p[1])
+        {
+            return Err(Error::Axes(
+                "Expected 2 to 257 finite, increasing contour levels".into(),
+            ));
+        }
+        let bands = levels.len() - 1;
+        let (lowest, highest) = (levels[0], levels[bands]);
+        let mut pieces = 0_usize;
         let band_of = |v: f64| {
             let above = levels.partition_point(|&level| level <= v);
             above.saturating_sub(1).min(bands - 1)
@@ -182,12 +204,34 @@ impl Field<'_> {
                     y[row] + (y[row + 1] - y[row]) / 2.,
                     corners.iter().map(|v| v[2] / 4.).sum(),
                 ];
+                let [low, high] = corners
+                    .iter()
+                    .fold([f64::INFINITY, f64::NEG_INFINITY], |[low, high], v| {
+                        [low.min(v[2]), high.max(v[2])]
+                    });
+                if high < lowest || low > highest {
+                    continue;
+                }
+                if pieces > MOST_PIECES {
+                    return Err(Error::Axes(
+                        "The contours need too many polygons. Use fewer levels or a coarser grid"
+                            .into(),
+                    ));
+                }
+                let whole = band_of(low);
+                if low >= lowest && high <= highest && whole == band_of(high) {
+                    filled[whole].push(corners.map(|v| [v[0], v[1]]).to_vec());
+                    pieces += 1;
+                    continue;
+                }
                 for side in 0..4 {
                     let triangle = [corners[side], corners[(side + 1) % 4], center];
                     let [a, b, c] = triangle.map(|v| v[2]);
                     let first = band_of(a.min(b).min(c));
                     let last = band_of(a.max(b).max(c));
-                    if first == last {
+                    let inside = a.min(b).min(c) >= lowest && a.max(b).max(c) <= highest;
+                    pieces += last - first + 1;
+                    if first == last && inside {
                         filled[first].push(triangle.map(|v| [v[0], v[1]]).to_vec());
                         continue;
                     }
@@ -269,6 +313,22 @@ mod tests {
     }
 
     #[test]
+    fn shared_levels_leave_values_outside_them_empty() {
+        let field = FieldRequest {
+            x: &[0., 4.],
+            y: &[0., 1.],
+            z: &[0., 4., 0., 4.],
+        }
+        .prepare()
+        .unwrap();
+        // z = x, so the band from 1 to 3 is two units wide.
+        let contours = field.contours_at(vec![1., 3., 9.]).unwrap();
+        let total = |band: usize| -> f64 { contours.bands[band].iter().map(|p| area(p)).sum() };
+        assert!((total(0) - 2.).abs() < 1e-12 && (total(1) - 1.).abs() < 1e-12);
+        assert_eq!(contours.lines.len(), 1);
+    }
+
+    #[test]
     fn missing_cells_flat_fields_and_invalid_axes() {
         let request = FieldRequest {
             x: &[0., 1., 2.],
@@ -278,8 +338,9 @@ mod tests {
         let field = request.prepare().unwrap();
         let contours = field.contours(8).unwrap();
         assert_eq!((contours.bands.len(), contours.lines.len()), (1, 0));
-        assert_eq!(contours.bands[0].len(), 4);
+        assert_eq!(contours.bands[0].len(), 1);
         assert!(field.contours(0).is_err());
+        assert!(field.contours_at(vec![2., 1.]).is_err());
         let codes = [
             FieldRequest {
                 x: &[0., 0., 1.],

@@ -19,6 +19,7 @@ bench = false
 
 [dependencies]
 carbonplot-core = { path = "../../crates/carbonplot-core" }
+flate2 = "1.1"
 png = "=0.18.1"
 rayon = "1.12"
 rustybuzz = "=0.20.1"

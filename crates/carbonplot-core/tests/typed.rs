@@ -329,3 +329,66 @@ fn styles_reach_the_snapshot_and_automatic_colors_are_distinct() {
     assert_eq!(colors.len(), 8);
     assert_eq!(series_color(8), series_color(0));
 }
+
+#[test]
+fn tick_labels_tell_neighbors_apart() {
+    use carbonplot_core::axes::tick_labels;
+    for (ticks, labels) in [
+        (
+            &[1000.1, 1000.2, 1000.3][..],
+            &["1000.1", "1000.2", "1000.3"][..],
+        ),
+        (&[1.25, 1.5, 1.75], &["1.25", "1.5", "1.75"]),
+        (&[-0.5, 0., 0.5], &["-0.5", "0", "0.5"]),
+        (&[0.1 + 0.2, 0.4], &["0.3", "0.4"]),
+        (&[0., 2e7, 4.5e7], &["0", "2e7", "4.5e7"]),
+        (&[2e-9, 2.5e-9], &["2e-9", "2.5e-9"]),
+        (&[9e6, 1e7], &["9e6", "1e7"]),
+        (&[250.], &["250"]),
+        (&[], &[]),
+    ] {
+        assert_eq!(tick_labels(ticks), labels);
+    }
+}
+
+#[test]
+fn log_axes_space_fit_samples_and_histogram_bins_by_ratio() {
+    let x = [1e-3, 1e-2, 1e-1, 1., 10., 100.];
+    let y = x.map(|x| 1. + 2. * x);
+    let entries = [SeriesEntry {
+        x: &x,
+        y: &y,
+        ..Default::default()
+    }];
+    let mut request = plot(PlotKind::ScatterFit, &entries);
+    request.config.scales = [AxisScale::Log10, AxisScale::Linear];
+    let result = request.prepare().unwrap();
+    let SeriesGeometry::Fit { x: at, y: fitted } = result.geometry(0) else {
+        panic!("expected a fit")
+    };
+    assert!(at.iter().filter(|x| **x < 1.).count() >= 50);
+    assert_eq!((at[0], at[99]), (1e-3, 100.));
+    assert!(at
+        .iter()
+        .zip(fitted)
+        .all(|(x, y)| (y - 1. - 2. * x).abs() < 1e-9));
+
+    for values in [&[0.2][..], &[1., 10., 100., 1000.]] {
+        let entries = [SeriesEntry {
+            y: values,
+            ..Default::default()
+        }];
+        let mut request = plot(PlotKind::Histogram, &entries);
+        request.config.scales = [AxisScale::Log10, AxisScale::Linear];
+        let result = request.prepare().unwrap();
+        let SeriesGeometry::Histogram { edges, counts } = result.geometry(0) else {
+            panic!("expected bins")
+        };
+        assert_eq!(counts.iter().sum::<usize>(), values.len());
+        assert!(edges[0] > 0. && edges[0] <= values[0] * (1. + 1e-9));
+        assert!(result.bounds[0] < result.bounds[1]);
+        let ratios: Vec<_> = edges.windows(2).map(|e| e[1] / e[0]).collect();
+        assert!(ratios.iter().all(|r| (r / ratios[0] - 1.).abs() < 1e-9));
+    }
+    assert!(histogram_bar(&[]).iter().all(|v| v.is_nan()));
+}

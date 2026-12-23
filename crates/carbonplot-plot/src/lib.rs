@@ -1,9 +1,11 @@
 //! `import carbonplot`: charts from Python arrays to PNG, SVG and PDF.
 #![allow(clippy::too_many_arguments)]
 use carbonplot_core::{
+    export::StagedExport,
     field::FieldRequest,
     main_plot::{
-        AxisScale, MissingData, PlotConfig, PlotKind, PlotRequest, SeriesEntry, SeriesStyle,
+        AxisScale, MissingData, PlotConfig, PlotKind, PlotRequest, PlotResult, SeriesEntry,
+        SeriesGeometry, SeriesStyle,
     },
 };
 use carbonplot_headless_2d::{
@@ -55,8 +57,131 @@ fn parse_scale(text: &str) -> PyResult<AxisScale> {
     match text {
         "linear" => Ok(AxisScale::Linear),
         "log" => Ok(AxisScale::Log10),
+        "symlog" => Ok(AxisScale::SymLog(1.0)),
         _ => Err(invalid(format!("Unknown axis scale {text:?}"))),
     }
+}
+
+/// Fixed axis ranges in data units. `None` keeps the automatic range.
+#[derive(Clone, Copy, Default)]
+struct Limits([Option<[f64; 2]>; 2]);
+
+impl Limits {
+    fn check(self, scales: [AxisScale; 2]) -> Result<Self, String> {
+        for (name, (limits, scale)) in ["xlim", "ylim"].iter().zip(self.0.iter().zip(scales)) {
+            let Some([low, high]) = *limits else { continue };
+            if !(scale.accepts(low) && scale.accepts(high) && low < high) {
+                return Err(format!(
+                    "{name} must be increasing and lie on the axis scale, got ({low}, {high})"
+                ));
+            }
+        }
+        Ok(self)
+    }
+
+    /// Fix the ranges that were given on a finished chart.
+    fn apply<'a>(
+        self,
+        chart: Chart<'a>,
+        scales: [AxisScale; 2],
+        rebuild: impl FnOnce([f64; 4]) -> Result<Chart<'a>, String>,
+    ) -> Result<Chart<'a>, String> {
+        if self.0 == [None; 2] {
+            return Ok(chart);
+        }
+        let mut bounds = chart.domain(None);
+        for (axis, limits) in self.0.into_iter().enumerate() {
+            if let Some(limits) = limits {
+                bounds[2 * axis] = scales[axis].transform(limits[0]);
+                bounds[2 * axis + 1] = scales[axis].transform(limits[1]);
+            }
+        }
+        rebuild(bounds)
+    }
+}
+
+/// Say what a chart would leave out without a trace.
+fn check_drawn(plot: &PlotResult<'_>) -> Result<(), String> {
+    let kind = plot.request.config.kind;
+    let [x_scale, y_scale] = plot.scales();
+    for (index, entry) in plot.request.entries.iter().enumerate() {
+        let name = entry.name;
+        // Leaving finite observations out would change the statistics.
+        let outside = |values: &[f64], scale: AxisScale| {
+            values.iter().any(|v| v.is_finite() && !scale.accepts(*v))
+        };
+        let dropped = match kind {
+            PlotKind::Histogram => outside(entry.y, x_scale),
+            PlotKind::ScatterFit => outside(entry.x, x_scale) || outside(entry.y, y_scale),
+            kind if kind.is_summary() => outside(entry.y, y_scale),
+            _ => false,
+        };
+        if dropped {
+            return Err(format!(
+                "Series {name:?} has zero or negative values, which a log axis cannot show. Use \"symlog\" or remove them"
+            ));
+        }
+        if let SeriesGeometry::Fit { x, .. } = plot.geometry(index) {
+            if x.first() == x.last() {
+                return Err(format!(
+                    "Series {name:?} needs at least two different x values for a fit"
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+const RAMPS: [(&str, &[[u8; 3]]); 3] = [
+    (
+        "viridis",
+        &[
+            [68, 1, 84],
+            [71, 45, 123],
+            [59, 82, 139],
+            [44, 114, 142],
+            [33, 145, 140],
+            [40, 174, 128],
+            [94, 201, 98],
+            [173, 220, 48],
+            [253, 231, 37],
+        ],
+    ),
+    ("gray", &[[255, 255, 255], [0, 0, 0]]),
+    (
+        "red_blue",
+        &[
+            [178, 24, 43],
+            [239, 138, 98],
+            [253, 219, 199],
+            [247, 247, 247],
+            [209, 229, 240],
+            [103, 169, 207],
+            [33, 102, 172],
+        ],
+    ),
+];
+
+/// A named ramp or a list of `#rrggbb` colors from low to high.
+fn parse_colors(value: Option<&Bound<'_, PyAny>>) -> PyResult<Vec<[u8; 3]>> {
+    let Some(value) = value else {
+        return Ok(FieldOptions::default().colors);
+    };
+    if let Ok(name) = value.extract::<String>() {
+        if name == "blues" {
+            return Ok(FieldOptions::default().colors);
+        }
+        let ramp = RAMPS.iter().find(|(known, _)| *known == name);
+        return ramp
+            .map(|(_, colors)| colors.to_vec())
+            .ok_or_else(|| invalid(format!("Unknown color ramp {name:?}")));
+    }
+    let colors: Vec<String> = value.extract()?;
+    if colors.len() < 2 {
+        return Err(invalid("Expected at least two colors"));
+    }
+    let parse = |text: &String| parse_color(text).map(|[r, g, b, _]| [r, g, b]);
+    colors.iter().map(parse).collect()
 }
 
 fn parse_legend(text: &str) -> PyResult<LegendPosition> {
@@ -138,6 +263,7 @@ enum Content {
 struct Panel {
     content: Content,
     options: ChartOptions,
+    limits: Limits,
     font: Arc<[u8]>,
 }
 
@@ -147,6 +273,20 @@ impl Panel {
             Content::Series { series, .. } => series.iter().map(Series::entry).collect(),
             Content::Field { .. } => Vec::new(),
         }
+    }
+
+    fn limited<'a>(
+        &self,
+        build: impl Fn(&ChartOptions) -> Result<Chart<'a>, String>,
+        scales: [AxisScale; 2],
+    ) -> Result<Chart<'a>, String> {
+        let limits = self.limits.check(scales)?;
+        limits.apply(build(&self.options)?, scales, |bounds| {
+            build(&ChartOptions {
+                bounds: Some(bounds),
+                ..self.options.clone()
+            })
+        })
     }
 
     fn check(&self) -> PyResult<()> {
@@ -165,13 +305,21 @@ impl Panel {
                 };
                 let plot = PlotRequest { config, entries };
                 let plot = plot.prepare().map_err(|e| e.to_string())?;
-                Chart::from_plot(&plot, &self.font, &self.options).map_err(Into::into)
+                check_drawn(&plot)?;
+                let scales = plot.scales();
+                let build = |options: &ChartOptions| {
+                    Chart::from_plot(&plot, &self.font, options).map_err(str::to_owned)
+                };
+                self.limited(build, scales)
             }
             Content::Field { x, y, z, style } => {
                 let field = FieldRequest { x, y, z }
                     .prepare()
                     .map_err(|e| e.to_string())?;
-                Chart::from_field(&field, &self.font, &self.options, style).map_err(Into::into)
+                let build = |options: &ChartOptions| {
+                    Chart::from_field(&field, &self.font, options, style).map_err(str::to_owned)
+                };
+                self.limited(build, [AxisScale::Linear; 2])
             }
         }
     }
@@ -192,11 +340,17 @@ enum Format {
 }
 
 impl Figure {
-    fn single(content: Content, options: ChartOptions, font: Option<PathBuf>) -> PyResult<Self> {
+    fn single(
+        content: Content,
+        options: ChartOptions,
+        limits: Limits,
+        font: Option<PathBuf>,
+    ) -> PyResult<Self> {
         let size = [options.width, options.height];
         let panel = Panel {
             content,
             options,
+            limits,
             font: load_font(font)?,
         };
         panel.check()?;
@@ -270,7 +424,15 @@ impl Figure {
             _ => return Err(invalid("Expected a .png, .svg or .pdf path")),
         };
         let bytes = py.detach(|| self.encode(format)).map_err(invalid)?;
-        Ok(std::fs::write(path, bytes)?)
+        // A failed write leaves an existing file as it was.
+        let stage = StagedExport::for_svg(path)?;
+        std::fs::write(stage.output(), bytes)?;
+        Ok(stage.finish(None)?)
+    }
+
+    fn to_pdf<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyBytes>> {
+        let bytes = py.detach(|| self.encode(Format::Pdf)).map_err(invalid)?;
+        Ok(PyBytes::new(py, &bytes))
     }
 
     fn to_svg(&self, py: Python<'_>) -> PyResult<String> {
@@ -326,7 +488,7 @@ fn chart_options(title: &str, x_label: &str, y_label: &str, size: [u32; 2]) -> C
 }
 
 #[pyfunction]
-#[pyo3(signature = (x, y, *, kind="line", name="", color=None, line_width=None, x_err=None, y_err=None, title="", x_label="", y_label="", x_scale="linear", y_scale="linear", legend="auto", size=[960, 600], font=None))]
+#[pyo3(signature = (x, y, *, kind="line", name="", color=None, line_width=None, x_err=None, y_err=None, title="", x_label="", y_label="", x_scale="linear", y_scale="linear", xlim=None, ylim=None, legend="auto", size=[960, 600], font=None))]
 fn plot(
     x: &Bound<'_, PyAny>,
     y: &Bound<'_, PyAny>,
@@ -341,6 +503,8 @@ fn plot(
     y_label: &str,
     x_scale: &str,
     y_scale: &str,
+    xlim: Option<[f64; 2]>,
+    ylim: Option<[f64; 2]>,
     legend: &str,
     size: [u32; 2],
     font: Option<PathBuf>,
@@ -360,11 +524,11 @@ fn plot(
     };
     let mut options = chart_options(title, x_label, y_label, size);
     options.legend_position = parse_legend(legend)?;
-    Figure::single(content, options, font)
+    Figure::single(content, options, Limits([xlim, ylim]), font)
 }
 
 #[pyfunction]
-#[pyo3(signature = (groups, *, kind="box", title="", x_label="", y_label="", x_scale="linear", y_scale="linear", legend="auto", size=[960, 600], font=None))]
+#[pyo3(signature = (groups, *, kind="box", title="", x_label="", y_label="", x_scale="linear", y_scale="linear", xlim=None, ylim=None, legend="auto", size=[960, 600], font=None))]
 fn summary(
     groups: &Bound<'_, PyAny>,
     kind: &str,
@@ -373,6 +537,8 @@ fn summary(
     y_label: &str,
     x_scale: &str,
     y_scale: &str,
+    xlim: Option<[f64; 2]>,
+    ylim: Option<[f64; 2]>,
     legend: &str,
     size: [u32; 2],
     font: Option<PathBuf>,
@@ -404,7 +570,7 @@ fn summary(
     };
     let mut options = chart_options(title, x_label, y_label, size);
     options.legend_position = parse_legend(legend)?;
-    Figure::single(content, options, font)
+    Figure::single(content, options, Limits([xlim, ylim]), font)
 }
 
 fn field(
@@ -413,6 +579,7 @@ fn field(
     y: Option<&Bound<'_, PyAny>>,
     style: FieldOptions,
     options: ChartOptions,
+    limits: Limits,
     font: Option<PathBuf>,
 ) -> PyResult<Figure> {
     let array = numpy_array(z)?;
@@ -420,59 +587,79 @@ fn field(
         .cast::<PyArray2<f64>>()
         .map_err(|_| invalid("z must be two-dimensional"))?;
     let [rows, columns] = [array.shape()[0], array.shape()[1]];
-    let centers = |given: Option<Vec<f64>>, count: usize| {
-        given.unwrap_or_else(|| (0..count).map(|i| i as f64).collect())
+    let centers = |given: Option<Vec<f64>>, count: usize, name: &str, side: &str| match given {
+        Some(given) if given.len() != count => Err(invalid(format!(
+            "{name} has {} values but z has {count} {side}",
+            given.len()
+        ))),
+        Some(given) => Ok(given),
+        None => Ok((0..count).map(|i| i as f64).collect()),
     };
     let content = Content::Field {
-        x: centers(optional(x, "x")?, columns),
-        y: centers(optional(y, "y")?, rows),
+        x: centers(optional(x, "x")?, columns, "x", "columns")?,
+        y: centers(optional(y, "y")?, rows, "y", "rows")?,
         // asarray with C order keeps rows contiguous.
         z: array.readonly().as_array().iter().copied().collect(),
         style,
     };
-    Figure::single(content, options, font)
+    Figure::single(content, options, limits, font)
 }
 
 #[pyfunction]
-#[pyo3(signature = (z, x=None, y=None, *, limits=None, title="", x_label="", y_label="", size=[960, 600], font=None))]
+#[pyo3(signature = (z, x=None, y=None, *, limits=None, colors=None, title="", x_label="", y_label="", xlim=None, ylim=None, size=[960, 600], font=None))]
 fn heatmap(
     z: &Bound<'_, PyAny>,
     x: Option<&Bound<'_, PyAny>>,
     y: Option<&Bound<'_, PyAny>>,
     limits: Option<[f64; 2]>,
+    colors: Option<&Bound<'_, PyAny>>,
     title: &str,
     x_label: &str,
     y_label: &str,
+    xlim: Option<[f64; 2]>,
+    ylim: Option<[f64; 2]>,
     size: [u32; 2],
     font: Option<PathBuf>,
 ) -> PyResult<Figure> {
     let style = FieldOptions {
         limits,
+        colors: parse_colors(colors)?,
         ..Default::default()
     };
     let options = chart_options(title, x_label, y_label, size);
-    field(z, x, y, style, options, font)
+    field(z, x, y, style, options, Limits([xlim, ylim]), font)
 }
 
 #[pyfunction]
-#[pyo3(signature = (z, x=None, y=None, *, levels=10, title="", x_label="", y_label="", size=[960, 600], font=None))]
+#[pyo3(signature = (z, x=None, y=None, *, levels=None, colors=None, title="", x_label="", y_label="", xlim=None, ylim=None, size=[960, 600], font=None))]
 fn contour(
     z: &Bound<'_, PyAny>,
     x: Option<&Bound<'_, PyAny>>,
     y: Option<&Bound<'_, PyAny>>,
-    levels: usize,
+    levels: Option<&Bound<'_, PyAny>>,
+    colors: Option<&Bound<'_, PyAny>>,
     title: &str,
     x_label: &str,
     y_label: &str,
+    xlim: Option<[f64; 2]>,
+    ylim: Option<[f64; 2]>,
     size: [u32; 2],
     font: Option<PathBuf>,
 ) -> PyResult<Figure> {
+    let levels = match levels {
+        None => FieldStyle::Contour(10),
+        Some(value) => match value.extract::<usize>() {
+            Ok(count) => FieldStyle::Contour(count),
+            Err(_) => FieldStyle::Levels(column(value, "levels")?),
+        },
+    };
     let style = FieldOptions {
-        style: FieldStyle::Contour(levels),
+        style: levels,
+        colors: parse_colors(colors)?,
         ..Default::default()
     };
     let options = chart_options(title, x_label, y_label, size);
-    field(z, x, y, style, options, font)
+    field(z, x, y, style, options, Limits([xlim, ylim]), font)
 }
 
 #[pyfunction]
@@ -487,7 +674,8 @@ fn grid(figures: Vec<PyRef<'_, Figure>>, columns: usize, size: [u32; 2]) -> PyRe
     }
     let figure = Figure {
         panels,
-        columns,
+        // One figure in the default two columns fills the page.
+        columns: columns.min(figures.len()),
         size,
     };
     let entries: Vec<_> = figure.panels.iter().map(Panel::entries).collect();

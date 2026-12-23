@@ -276,6 +276,15 @@ impl Gaps {
 }
 
 fn fit(x: &[f64], y: &[f64]) -> Option<Vec<Option<[f64; 2]>>> {
+    fit_at(x, y, crate::numeric::lerp)
+}
+
+/// Least-squares line at 100 positions, given as `between(low, high, fraction)`.
+fn fit_at(
+    x: &[f64],
+    y: &[f64],
+    between: impl Fn(f64, f64, f64) -> f64,
+) -> Option<Vec<Option<[f64; 2]>>> {
     if x.len() < 2 {
         return None;
     }
@@ -302,7 +311,7 @@ fn fit(x: &[f64], y: &[f64]) -> Option<Vec<Option<[f64; 2]>>> {
     Some(
         (0..100)
             .map(|i| {
-                let x = crate::numeric::lerp(lo, hi, i as f64 / 99.);
+                let x = between(lo, hi, i as f64 / 99.);
                 Some([x, predict(x)])
             })
             .collect(),

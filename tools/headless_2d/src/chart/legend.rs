@@ -1,7 +1,7 @@
 //! Legend placement. Automatic positions avoid the drawn data.
 use super::{rect_bounds, Chart, RetainedSeries};
 use carbonplot_core::{
-    main_plot::{histogram_bar, SeriesGeometry},
+    main_plot::{scaled_histogram_bar, SeriesGeometry},
     paint::mapped,
 };
 use serde::Deserialize;
@@ -144,7 +144,7 @@ impl Chart<'_> {
             SeriesGeometry::Histogram { edges, counts } => {
                 for (edge, &count) in edges.windows(2).zip(counts) {
                     if count > 0 {
-                        add(histogram_bar(edge), count as f64);
+                        add(scaled_histogram_bar(edge, self.scales[0]), count as f64);
                     }
                 }
             }

@@ -304,12 +304,23 @@ impl<'a> PlotRequest<'a> {
                 },
             },
             PlotKind::ScatterFit => {
+                // Evenly spaced on the axis, so a logarithmic one has no long chords.
+                let between = |lo: f64, hi: f64, t: f64| match scales[0] {
+                    AxisScale::Linear => crate::numeric::lerp(lo, hi, t),
+                    scale => scale
+                        .invert(crate::numeric::lerp(
+                            scale.transform(lo),
+                            scale.transform(hi),
+                            t,
+                        ))
+                        .clamp(lo, hi),
+                };
                 let fit = if gaps {
                     let (x, y): (Vec<_>, Vec<_>) =
                         entry.x.iter().zip(entry.y).filter_map(usable).unzip();
-                    super::fit(&x, &y)
+                    super::fit_at(&x, &y, between)
                 } else {
-                    super::fit(entry.x, entry.y)
+                    super::fit_at(entry.x, entry.y, between)
                 };
                 let (x, y) = fit
                     .unwrap_or_default()
@@ -347,7 +358,7 @@ impl<'a> PlotRequest<'a> {
                 if values.is_empty() {
                     return Ok(SeriesGeometry::Samples);
                 }
-                let (edges, counts) = super::histogram(&values);
+                let (edges, counts) = scaled_histogram(&values, scales[0]);
                 if counts.is_empty() {
                     return Err(entry.error(InputCode::InvalidSpan, Some(Axis::X), None));
                 }
@@ -393,7 +404,7 @@ impl<'a> PlotRequest<'a> {
             SeriesGeometry::Histogram { edges, counts } => {
                 add(1, 0.);
                 for (edge, &count) in edges.windows(2).zip(counts) {
-                    for x in histogram_bar(edge) {
+                    for x in scaled_histogram_bar(edge, scales[0]) {
                         add(0, x);
                     }
                     add(1, count as f64);
@@ -556,9 +567,36 @@ impl<'a> PlotRequest<'a> {
     }
 }
 
-/// Drawn left and right sides of one histogram bin, leaving a 10% gap.
+/// Bins of equal width on the axis: equal ratios on a logarithmic one.
+fn scaled_histogram(values: &[f64], scale: AxisScale) -> (Vec<f64>, Vec<usize>) {
+    if scale == AxisScale::Linear {
+        return super::histogram(values);
+    }
+    let placed: Vec<_> = values.iter().map(|&v| scale.transform(v)).collect();
+    let (mut edges, counts) = super::histogram(&placed);
+    for edge in &mut edges {
+        *edge = scale.invert(*edge);
+    }
+    (edges, counts)
+}
+
+/// Drawn left and right sides of one histogram bin, leaving a 10% gap. NaN
+/// unless `edges` holds the two edges.
 pub fn histogram_bar(edges: &[f64]) -> [f64; 2] {
-    let center = (edges[0] + edges[1]) * 0.5;
-    let half = (edges[1] - edges[0]) * 0.9 / 2.;
+    let &[low, high] = edges else {
+        return [f64::NAN; 2];
+    };
+    let center = (low + high) * 0.5;
+    let half = (high - low) * 0.9 / 2.;
     [center - half, center + half]
+}
+
+/// As [`histogram_bar`], with the gap measured on the axis. Data units.
+pub fn scaled_histogram_bar(edges: &[f64], scale: AxisScale) -> [f64; 2] {
+    match (scale, edges) {
+        (AxisScale::Linear, _) => histogram_bar(edges),
+        (_, &[low, high]) => histogram_bar(&[scale.transform(low), scale.transform(high)])
+            .map(|side| scale.invert(side)),
+        _ => [f64::NAN; 2],
+    }
 }

@@ -137,6 +137,48 @@ pub fn main_tick_label(value: f64, power: i32, digits: usize) -> String {
     }
 }
 
+/// Labels for the ticks of one linear axis, with enough digits to tell neighbors
+/// apart and to state each position within a thousandth of the tick step.
+pub fn tick_labels(ticks: &[f64]) -> Vec<String> {
+    let largest = ticks.iter().fold(0_f64, |m, v| m.max(v.abs()));
+    let step = ticks
+        .windows(2)
+        .map(|p| (p[1] - p[0]).abs())
+        .filter(|gap| *gap > 0.)
+        .fold(f64::INFINITY, f64::min);
+    let step = if step.is_finite() { step } else { largest };
+    let scientific = !(1e-3..1e7).contains(&largest);
+    let digits = |v: f64, step: f64| {
+        let decimals = (0..=15)
+            .find(|&d| {
+                let text = format!("{v:.d$}");
+                text.parse::<f64>()
+                    .is_ok_and(|shown| (shown - v).abs() <= step * 1e-3)
+            })
+            .unwrap_or(15);
+        format!("{v:.decimals$}")
+    };
+    let label = |&v: &f64| {
+        if v.abs() <= step * 1e-6 {
+            return "0".to_owned();
+        }
+        if !scientific {
+            return digits(v, step);
+        }
+        let mut exponent = v.abs().log10().floor() as i32;
+        // Dividing by the positive power is exact where the negative one is not.
+        let mut unit = 10_f64.powi(exponent);
+        let mut mantissa = digits(v / unit, step / unit);
+        if mantissa.trim_start_matches('-').starts_with("10") {
+            exponent += 1;
+            unit *= 10.;
+            mantissa = digits(v / unit, step / unit);
+        }
+        format!("{mantissa}e{exponent}")
+    };
+    ticks.iter().map(label).collect()
+}
+
 pub(crate) fn automatic_scientific_power(low: f64, high: f64) -> i64 {
     let magnitude = low.abs().max(high.abs());
     if magnitude == 0.0 {

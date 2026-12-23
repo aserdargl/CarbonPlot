@@ -9,7 +9,9 @@ from numpy.typing import NDArray
 
 Column: TypeAlias = NDArray[np.floating] | NDArray[np.integer] | Sequence[float]
 Matrix: TypeAlias = NDArray[np.floating] | NDArray[np.integer] | Sequence[Sequence[float]]
-Scale: TypeAlias = Literal["linear", "log"]
+Scale: TypeAlias = Literal["linear", "log", "symlog"]
+Limits: TypeAlias = tuple[float, float]
+Colors: TypeAlias = Literal["blues", "viridis", "gray", "red_blue"] | Sequence[str]
 Path: TypeAlias = str | PathLike[str]
 Legend: TypeAlias = Literal[
     "auto", "top_right", "top_left", "bottom_right", "bottom_left", "outside_right", "hidden"
@@ -35,6 +37,7 @@ class Figure:
         """Write .png, .svg or .pdf. `scale` multiplies PNG pixel density."""
 
     def to_svg(self) -> str: ...
+    def to_pdf(self) -> bytes: ...
     def to_png(self, *, scale: float = 1.0) -> bytes: ...
     def _repr_svg_(self) -> str: ...
 
@@ -53,6 +56,8 @@ def plot(
     y_label: str = "",
     x_scale: Scale = "linear",
     y_scale: Scale = "linear",
+    xlim: Limits | None = None,
+    ylim: Limits | None = None,
     legend: Legend = "auto",
     size: tuple[int, int] = (960, 600),
     font: Path | None = None,
@@ -67,6 +72,8 @@ def summary(
     y_label: str = "",
     x_scale: Scale = "linear",
     y_scale: Scale = "linear",
+    xlim: Limits | None = None,
+    ylim: Limits | None = None,
     legend: Legend = "auto",
     size: tuple[int, int] = (960, 600),
     font: Path | None = None,
@@ -77,10 +84,13 @@ def heatmap(
     x: Column | None = None,
     y: Column | None = None,
     *,
-    limits: tuple[float, float] | None = None,
+    limits: Limits | None = None,
+    colors: Colors | None = None,
     title: str = "",
     x_label: str = "",
     y_label: str = "",
+    xlim: Limits | None = None,
+    ylim: Limits | None = None,
     size: tuple[int, int] = (960, 600),
     font: Path | None = None,
 ) -> Figure:
@@ -91,13 +101,19 @@ def contour(
     x: Column | None = None,
     y: Column | None = None,
     *,
-    levels: int = 10,
+    levels: int | Column | None = None,
+    colors: Colors | None = None,
     title: str = "",
     x_label: str = "",
     y_label: str = "",
+    xlim: Limits | None = None,
+    ylim: Limits | None = None,
     size: tuple[int, int] = (960, 600),
     font: Path | None = None,
-) -> Figure: ...
+) -> Figure:
+    """`levels` is a number of equal bands (10 by default) or the band edges themselves.
+
+    Figures with the same edges share one color scale."""
 
 def grid(
     figures: Sequence[Figure], *, columns: int = 2, size: tuple[int, int] = (1200, 800)

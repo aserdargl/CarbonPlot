@@ -4,7 +4,9 @@ use crate::{Chart, ChartOptions};
 use carbonplot_core::{
     field::{Contours, Field},
     paint::mapped,
+    Error,
 };
+use std::collections::HashMap;
 use tiny_skia::{PathBuilder, Rect};
 
 const LINE: [u8; 4] = [255, 255, 255, 170];
@@ -19,13 +21,16 @@ const RAMP: [[u8; 3]; 7] = [
     [14, 61, 126],
 ];
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub enum FieldStyle {
     /// One flat cell per sample.
     #[default]
     Heatmap,
     /// Filled contours with separating lines and the given number of bands.
     Contour(usize),
+    /// Filled contours between these increasing values, which also span the
+    /// color bar. Charts with the same levels share one color scale.
+    Levels(Vec<f64>),
 }
 
 #[derive(Clone, Debug)]
@@ -33,7 +38,7 @@ pub struct FieldOptions {
     pub style: FieldStyle,
     /// Colors from low to high, interpolated in between.
     pub colors: Vec<[u8; 3]>,
-    /// Values at the ends of the color scale. Contours always use the data range.
+    /// Values at the ends of the color scale. Contours use their levels.
     pub limits: Option<[f64; 2]>,
 }
 
@@ -89,7 +94,7 @@ impl<'a> Chart<'a> {
             return Err("Expected at least one color");
         }
         let mut limits = field.range;
-        let (bounds, content) = match style.style {
+        let (bounds, content) = match &style.style {
             FieldStyle::Heatmap => {
                 limits = style.limits.unwrap_or(limits);
                 if !(limits[1] - limits[0]).is_finite() || limits[0] > limits[1] {
@@ -113,10 +118,23 @@ impl<'a> Chart<'a> {
                 };
                 (field.cell_bounds(), cells)
             }
-            FieldStyle::Contour(bands) => {
-                let contours = field
-                    .contours(bands)
-                    .map_err(|_| "Contours need a 2 by 2 grid and 1 to 256 bands")?;
+            FieldStyle::Contour(_) | FieldStyle::Levels(_) => {
+                let contours = match &style.style {
+                    FieldStyle::Levels(levels) => field.contours_at(levels.clone()),
+                    FieldStyle::Contour(bands) => field.contours(*bands),
+                    FieldStyle::Heatmap => unreachable!(),
+                };
+                let contours = contours.map_err(|error| match error {
+                    Error::Axes(text) if text.contains("polygons") => {
+                        "The contours need too many polygons. Use fewer levels or a coarser grid"
+                    }
+                    Error::Axes(_) => "Expected 1 to 256 bands or 2 to 257 increasing levels",
+                    _ => "Contours need a grid of at least 2 by 2",
+                })?;
+                limits = [
+                    contours.levels[0],
+                    contours.levels[contours.levels.len() - 1],
+                ];
                 (field.center_bounds(), Content::Bands(contours))
             }
         };
@@ -139,8 +157,24 @@ impl FieldLayer {
         self.limits
     }
 
-    fn band_color(&self, index: usize, count: usize) -> [u8; 4] {
-        opaque(sample(&self.stops, (index as f64 + 0.5) / count as f64))
+    /// Color bar steps from low to high: start and end as fractions, and color.
+    fn steps(&self) -> Vec<([f64; 2], [u8; 4])> {
+        let step = |[from, to]: [f64; 2]| {
+            let color = opaque(sample(&self.stops, (from + to) / 2.));
+            ([from, to], color)
+        };
+        match &self.content {
+            Content::Cells { .. } => (0..128)
+                .map(|i| step([f64::from(i) / 128., f64::from(i + 1) / 128.]))
+                .collect(),
+            Content::Bands(contours) if contours.bands.len() == 1 => vec![step([0., 1.])],
+            Content::Bands(contours) => {
+                let [low, high] = self.limits;
+                let place = |v: f64| (v - low) / (high - low);
+                let bands = contours.levels.windows(2);
+                bands.map(|p| step([place(p[0]), place(p[1])])).collect()
+            }
+        }
     }
 
     pub(crate) fn paint(
@@ -157,8 +191,15 @@ impl FieldLayer {
                 paint_cells(target, plot, domain, scale, [x, y], colors);
             }
             Content::Bands(contours) => {
-                for (index, polygons) in contours.bands.iter().enumerate() {
+                for (polygons, (_, color)) in contours.bands.iter().zip(self.steps()) {
                     let mut path = PathBuilder::new();
+                    let outline;
+                    let polygons = if matches!(target, FrameTarget::Vector(_)) {
+                        outline = dissolve(polygons);
+                        &outline
+                    } else {
+                        polygons
+                    };
                     for polygon in polygons {
                         let points: Vec<_> = polygon
                             .iter()
@@ -167,7 +208,6 @@ impl FieldLayer {
                         push_polygon(&mut path, &points);
                     }
                     let Some(path) = path.finish() else { continue };
-                    let color = self.band_color(index, contours.bands.len());
                     // Adjacent polygons share edges, so antialiasing would
                     // leave seams between them.
                     target.fill(&path, color, plot, scale, false);
@@ -193,21 +233,73 @@ impl FieldLayer {
     }
 
     pub(crate) fn paint_colorbar(&self, target: &mut FrameTarget, bar: Rect, scale: f32) {
-        let count = match &self.content {
-            Content::Bands(contours) => contours.bands.len(),
-            Content::Cells { .. } => 128,
-        };
-        let height = bar.height() / count as f32;
-        for index in 0..count {
-            let top = bar.bottom() - (index + 1) as f32 * height;
-            // Overlap the next step to hide seams. Later steps cover it.
-            let bottom = (top + 2. * height).min(bar.bottom());
+        for ([from, to], color) in self.steps() {
+            let height = (to - from) as f32 * bar.height();
+            let top = bar.bottom() - to as f32 * bar.height();
+            // Overlap the previous step to hide seams, but leave most of it.
+            let bottom = (top + height + height.min(1.)).min(bar.bottom());
             if let Some(rect) = Rect::from_ltrb(bar.left(), top, bar.right(), bottom) {
-                let color = self.band_color(index, count);
                 target.fill(&PathBuilder::from_rect(rect), color, bar, scale, false);
             }
         }
     }
+}
+
+/// Outlines of the union of edge-to-edge polygons with one orientation. Sides
+/// that two polygons share cancel, so vector files hold only the band's edge.
+fn dissolve(polygons: &[Vec<[f64; 2]>]) -> Vec<Vec<[f64; 2]>> {
+    type Key = [u64; 2];
+    let key = |p: [f64; 2]| -> Key { p.map(|v| (v + 0.).to_bits()) };
+    let mut open: HashMap<(Key, Key), u32> = HashMap::new();
+    let mut order = Vec::new();
+    for polygon in polygons {
+        for (i, &a) in polygon.iter().enumerate() {
+            let b = polygon[(i + 1) % polygon.len()];
+            let (from, to) = (key(a), key(b));
+            if from == to {
+                continue;
+            }
+            if let Some(count) = open.get_mut(&(to, from)).filter(|count| **count > 0) {
+                *count -= 1;
+            } else {
+                *open.entry((from, to)).or_default() += 1;
+                order.push((from, to));
+            }
+        }
+    }
+    let mut next: HashMap<Key, Vec<Key>> = HashMap::new();
+    order.retain(|side| match open.get_mut(side) {
+        Some(count) if *count > 0 => {
+            *count -= 1;
+            next.entry(side.0).or_default().push(side.1);
+            true
+        }
+        _ => false,
+    });
+    let point = |k: Key| k.map(f64::from_bits);
+    let mut outlines = Vec::new();
+    for (start, _) in order {
+        let mut ring: Vec<[f64; 2]> = Vec::new();
+        let mut at = start;
+        while let Some(to) = next.get_mut(&at).and_then(Vec::pop) {
+            let a = point(at);
+            // Drop the middle of three points on one grid line.
+            if let [.., p, q] = ring[..] {
+                if (0..2).any(|i| p[i] == q[i] && q[i] == a[i]) {
+                    ring.pop();
+                }
+            }
+            ring.push(a);
+            at = to;
+            if at == start {
+                break;
+            }
+        }
+        if ring.len() >= 3 {
+            outlines.push(ring);
+        }
+    }
+    outlines
 }
 
 fn paint_cells(
