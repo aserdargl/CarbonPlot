@@ -1,6 +1,6 @@
-# Qt-free CarbonPlot 2D prototype
+# CarbonPlot renderer
 
-This experimental Rust tool renders charts directly to PNG. It takes the original numeric columns, semantic chart settings and a TrueType/OpenType font. CarbonPlot plans bounds, ticks and layout. Rustybuzz shapes the text, Skrifa applies TrueType hinting, and the Rust rasterizer paints the glyphs, legend, data, axes and grid. The renderer accepts no pre-rendered layers and uses no SVG parser, Python or Qt.
+This Rust crate renders charts directly to PNG. It takes the original numeric columns, semantic chart settings and a TrueType/OpenType font. CarbonPlot plans bounds, ticks and layout. Rustybuzz shapes the text, Skrifa applies TrueType hinting, and the Rust rasterizer paints the glyphs, legend, data, axes and grid. The renderer accepts no pre-rendered layers and uses no SVG parser, Python or Qt.
 
 The glyph coverage algorithm is based in part on the work of the FreeType Team. [FreeType license](https://github.com/freetype/freetype/blob/VER-2-13-3/docs/FTL.TXT)
 
@@ -11,6 +11,34 @@ On Windows, the `window` command opens the native XY viewer. Drag inside the plo
 Ordered series are clipped only outside the visible viewport plus a stroke gutter. Each tile includes the adjacent source samples needed to preserve crossing segments. The raster uses fixed 64-pixel tiles regardless of worker count. Output tests cover a missing-data gap, coincident raster endpoints, viewport clipping and identical pixels at one, two and four workers.
 
 The chart renderer shares CarbonPlot’s hairline and wide-stroke implementations and blends data coverage onto the existing chart background. Each source point in the clipped range is projected. `Chart::render_scaled` lays out in logical pixels and rasterizes at the requested device scale. The separate stroke probe retains its Zeno path.
+
+## Layers, types and JSON
+
+A chart is a list of layers, and a layer is a list of marks: lines, markers, polygons, segments, error bars, text, rules, spans and fields. `Chart::from_layers` places them on shared axes and draws them in every format.
+
+```rust
+use carbonplot_headless_2d::{layer::{Layer, Pen}, Chart, ChartOptions, SANS};
+
+let line = Layer::line(vec![0., 1., 2.], vec![0., 1., 4.], Pen::new([37, 99, 235, 255], 2.));
+let chart = Chart::from_layers([line.named("squares")], SANS, &ChartOptions::default())?;
+let image = chart.render(None)?;
+```
+
+`types` has a function per chart type that returns layers and the axes they need. A type of your own is a function that returns a `types::Plot`, and needs no change here.
+
+`spec` reads the same charts from JSON. Unknown settings are errors.
+
+```json
+{"title": "Waves", "theme": "dark", "x": {"scale": "log"}, "layers": [
+  {"kind": "line", "x": [1, 10, 100], "y": [0, 2, 1], "name": "A", "dash": "dashed"},
+  {"kind": "hline", "at": 1.5, "text": "limit"}
+]}
+```
+
+```sh
+cargo run -p carbonplot-headless-2d --example chart -- font.ttf chart.json chart.png 2
+cargo run --release -p carbonplot-headless-2d --example speed
+```
 
 ## Workspace API
 

@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>CarbonPlot in the browser</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 1000px; margin: 2rem auto; padding: 0 1rem; color: #18212f }
+  section { margin-bottom: 2rem }
+</style>
+<h1>CarbonPlot in the browser</h1>
+<p>Wheel zooms, dragging pans or turns, Shift and drag zooms to a rectangle, a double click resets.</p>
+<section><h2>Linked X axes</h2><div id="a"></div><div id="b"></div></section>
+<section><h2>Three dimensions</h2><div id="solid"></div></section>
+<section><h2>Live data</h2><div id="live"></div></section>
+<script type="module">
+  import { load } from "./carbonplot.js";
+  const carbonplot = await load("./carbonplot.wasm");
+  const place = (id) => document.getElementById(id);
+  const x = Float64Array.from({ length: 200_000 }, (_, i) => i / 2000);
+  const wave = (f, n) => x.map((t) => Math.sin(t * f) + (Math.random() - 0.5) * n);
+  const chart = (title, y) => ({ title, size: [900, 280], layers: [{ kind: "line", x, y, name: title }] });
+  const views = { a: carbonplot.mount(place("a"), chart("Fast", wave(3, 1)), { link: "time" }) };
+  views.b = carbonplot.mount(place("b"), chart("Slow", wave(0.4, 0.2)), { link: "time" });
+  const n = 40, axis = Array.from({ length: n }, (_, i) => (i / (n - 1)) * 6 - 3);
+  const z = axis.flatMap((v) => axis.map((u) => Math.sin(u * v) * Math.exp(-(u * u + v * v) / 9)));
+  views.solid = carbonplot.mount(place("solid"), {
+    size: [700, 520], layers: [{ kind: "surface", x: axis, y: axis, z, shape: [n, n], colors: "viridis" }],
+  });
+  views.live = carbonplot.mount(place("live"), {
+    size: [900, 280], layers: [{ kind: "line", x: [0], y: [0], name: "signal" }],
+  });
+  let t = 0;
+  const quiet = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  setInterval(() => {
+    t += 1;
+    views.live.append({ x: [t], y: [Math.sin(t / 8) + Math.random() / 3] }, { limit: 200 });
+  }, quiet ? 1000 : 50);
+  globalThis.views = views;
+</script>
+</html>

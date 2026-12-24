@@ -1,60 +1,87 @@
 //! Several charts on one page.
-use crate::{vector::VectorPage, Chart};
+use crate::{layer::Rgba, vector::VectorPage, Chart};
 use std::io::{self, Write};
-use tiny_skia::{Pixmap, PixmapPaint, Transform};
+use tiny_skia::{PathBuilder, Pixmap, PixmapPaint, Rect, Transform};
 
-/// Equal cells filled left to right, then top to bottom.
+/// Charts at fixed places on a page. Later ones cover earlier ones.
 pub struct Panels<'a> {
-    charts: Vec<Chart<'a>>,
-    columns: usize,
+    /// Each chart with its left, top, width and height in logical pixels.
+    charts: Vec<(Chart<'a>, [u32; 4])>,
     size: [u32; 2],
+    background: Rgba,
     dots_per_meter: u32,
 }
 
 impl<'a> Panels<'a> {
-    /// Resize every chart to its cell of a `width` by `height` page.
+    /// Equal cells filled left to right, then top to bottom.
     pub fn new(
-        mut charts: Vec<Chart<'a>>,
+        charts: Vec<Chart<'a>>,
         columns: usize,
         [width, height]: [u32; 2],
     ) -> Result<Self, &'static str> {
-        let dots_per_meter = charts
-            .first()
-            .ok_or("Expected at least one panel")?
-            .dots_per_meter();
+        if charts.is_empty() {
+            return Err("Expected at least one panel");
+        }
         if columns == 0 || columns > charts.len() {
             return Err("Expected between one column and one per panel");
         }
-        if charts.iter().any(|c| c.dots_per_meter() != dots_per_meter) {
-            return Err("Panels need one output density");
-        }
         let rows = charts.len().div_ceil(columns);
-        for chart in &mut charts {
-            chart.resize(width / columns as u32, height / rows as u32)?;
+        let [w, h] = [width / columns as u32, height / rows as u32];
+        let place = |(index, chart)| {
+            let [column, row] = [index % columns, index / columns].map(|v| v as u32);
+            (chart, [column * w, row * h, w, h])
+        };
+        let charts = charts.into_iter().enumerate().map(place).collect();
+        Self::placed(charts, [width, height], [255; 4])
+    }
+
+    /// Resize every chart to its left, top, width and height.
+    pub fn placed(
+        mut charts: Vec<(Chart<'a>, [u32; 4])>,
+        size: [u32; 2],
+        background: Rgba,
+    ) -> Result<Self, &'static str> {
+        let first = charts.first().ok_or("Expected at least one panel")?;
+        let dots_per_meter = first.0.dots_per_meter();
+        for (chart, [x, y, width, height]) in &mut charts {
+            if chart.dots_per_meter() != dots_per_meter {
+                return Err("Panels need one output density");
+            }
+            let end = [x.saturating_add(*width), y.saturating_add(*height)];
+            if end[0] > size[0] || end[1] > size[1] {
+                return Err("Expected panels inside the page");
+            }
+            chart.resize(*width, *height)?;
         }
         Ok(Self {
             charts,
-            columns,
-            size: [width, height],
+            size,
+            background,
             dots_per_meter,
         })
     }
 
-    fn cells(&self) -> impl Iterator<Item = (&Chart<'a>, [u32; 2])> {
-        let rows = self.charts.len().div_ceil(self.columns);
-        let cell = [
-            self.size[0] / self.columns as u32,
-            self.size[1] / rows as u32,
-        ];
-        self.charts.iter().enumerate().map(move |(index, chart)| {
-            let column = (index % self.columns) as u32;
-            let row = (index / self.columns) as u32;
-            (chart, [column * cell[0], row * cell[1]])
-        })
+    /// The charts with their left, top, width and height.
+    pub fn charts(&self) -> &[(Chart<'a>, [u32; 4])] {
+        &self.charts
     }
 
-    /// Render at `scale` device pixels per logical pixel. Unused cells are white.
+    pub fn size(&self) -> [u32; 2] {
+        self.size
+    }
+
+    /// Render at `scale` device pixels per logical pixel.
     pub fn render(&self, scale: f32) -> Result<Pixmap, &'static str> {
+        self.render_views(scale, &[])
+    }
+
+    /// Render with a pan or zoom per chart. Charts without one show their own
+    /// bounds.
+    pub fn render_views(
+        &self,
+        scale: f32,
+        views: &[Option<[f64; 4]>],
+    ) -> Result<Pixmap, &'static str> {
         let [width, height] = self.size.map(|v| (v as f32 * scale).ceil());
         if !scale.is_finite()
             || scale <= 0.
@@ -66,10 +93,12 @@ impl<'a> Panels<'a> {
         }
         let mut page =
             Pixmap::new(width as u32, height as u32).ok_or("Invalid output dimensions")?;
-        page.fill(tiny_skia::Color::WHITE);
-        for (chart, offset) in self.cells() {
-            let panel = chart.render_scaled(None, scale)?;
-            let [x, y] = offset.map(|v| (v as f32 * scale).round() as i32);
+        let [r, g, b, a] = self.background;
+        page.fill(tiny_skia::Color::from_rgba8(r, g, b, a));
+        for (index, (chart, [x, y, ..])) in self.charts.iter().enumerate() {
+            let view = views.get(index).copied().flatten();
+            let panel = chart.render_scaled(view, scale)?;
+            let [x, y] = [*x, *y].map(|v| (v as f32 * scale).round() as i32);
             page.draw_pixmap(
                 x,
                 y,
@@ -84,8 +113,15 @@ impl<'a> Panels<'a> {
 
     fn page(&self) -> io::Result<VectorPage> {
         let mut page = VectorPage::new(self.size, self.dots_per_meter);
-        for (chart, offset) in self.cells() {
-            page.append(chart.vector_page(None)?, offset.map(|v| v as f32))
+        if self.background != [255; 4] {
+            let [width, height] = self.size.map(|v| v as f32);
+            if let Some(rect) = Rect::from_xywh(0., 0., width, height) {
+                let [r, g, b, a] = self.background;
+                page.fill(PathBuilder::from_rect(rect), [r, g, b, a]);
+            }
+        }
+        for (chart, [x, y, ..]) in &self.charts {
+            page.append(chart.vector_page(None)?, [*x as f32, *y as f32])
                 .ok_or_else(|| io::Error::other("Invalid panel position"))?;
         }
         Ok(page)

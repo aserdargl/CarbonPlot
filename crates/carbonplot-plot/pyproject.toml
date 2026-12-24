@@ -4,13 +4,29 @@ build-backend = "maturin"
 
 [project]
 name = "carbonplot"
-description = "Scientific charts to PNG, SVG and PDF without a window"
+description = "Fast, light scientific charts: PNG, SVG, PDF and interactive HTML"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.10"
 dependencies = ["numpy"]
 dynamic = ["version"]
+keywords = ["plot", "chart", "scientific", "visualization", "svg", "pdf"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Rust",
+    "Topic :: Scientific/Engineering :: Visualization",
+    "Typing :: Typed",
+]
+
+[project.urls]
+Repository = "https://github.com/aserdargl/CarbonPlot"
 
 [tool.maturin]
+profile = "wheel"
 features = ["extension-module"]
-module-name = "carbonplot"
+module-name = "carbonplot._native"
+python-source = "python"
+# tools/build_web.py makes this folder, which git ignores.
+include = [{ path = "python/carbonplot/web/*", format = ["wheel", "sdist"] }]

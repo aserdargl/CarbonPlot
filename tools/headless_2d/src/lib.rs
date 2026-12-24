@@ -1,18 +1,30 @@
 //! Experimental Qt-free rasterization of a full-resolution CarbonPlot XY line.
 
+mod axis;
 mod chart;
 mod field;
+pub mod layer;
 mod panels;
+mod pick;
 mod prepared;
+pub mod ramps;
+pub mod spec;
+mod theme;
+pub mod types;
 pub mod viewport;
+pub use axis::{parse_scale, si, AxisOptions, TickFormat};
 pub use carbonplot_core::main_plot::AxisScale;
-pub use field::{FieldOptions, FieldStyle};
+pub use field::{sample, FieldLayer, FieldOptions, FieldStyle};
+pub use layer::{Label, Layer, Mark, Pen, Polygon};
 pub use panels::Panels;
+pub use pick::Pick;
 pub use prepared::PreparedChart;
+pub use theme::{FrameStyle, Theme};
 mod chart_line;
 mod glyph_coverage;
 mod hairline;
 mod markers;
+mod markup;
 mod text;
 mod vector;
 
@@ -25,6 +37,10 @@ use serde::Deserialize;
 use std::{io, path::Path, sync::OnceLock};
 use tiny_skia::{Color, PixmapMut};
 use zeno::{Cap, Command, Join, Mask, Stroke};
+
+/// CarbonPlot Sans, a subset of DejaVu Sans with Latin, Greek, Cyrillic and
+/// common symbols. `assets/LICENSE_DEJAVU` holds its license.
+pub const SANS: &[u8] = include_bytes!("../assets/CarbonPlotSans.ttf");
 
 const TILE_WIDTH: usize = 64;
 const MIN_PARALLEL_SAMPLES: usize = 100_000;
@@ -327,7 +343,18 @@ fn write_png<W: io::Write>(
         ));
     }
     let mut pixels = Vec::new();
-    if premultiplied && rgba.as_chunks::<4>().0.iter().any(|pixel| pixel[3] != 255) {
+    let mut color = png::ColorType::Rgba;
+    if !premultiplied {
+        // Other callers keep their exact layout.
+    } else if rgba.as_chunks::<4>().0.iter().all(|pixel| pixel[3] == 255) {
+        // Charts are opaque. Three channels are smaller and faster to pack.
+        color = png::ColorType::Rgb;
+        pixels = vec![0; rgba.len() / 4 * 3];
+        let sources = rgba.as_chunks::<4>().0.iter();
+        for (target, source) in pixels.as_chunks_mut::<3>().0.iter_mut().zip(sources) {
+            target.copy_from_slice(&source[..3]);
+        }
+    } else {
         pixels.extend_from_slice(rgba);
         for pixel in pixels.as_chunks_mut::<4>().0 {
             let alpha = u16::from(pixel[3]);
@@ -341,7 +368,7 @@ fn write_png<W: io::Write>(
 
     let mut output = open()?;
     let mut encoder = png::Encoder::new(&mut output, width, height);
-    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_color(color);
     encoder.set_depth(png::BitDepth::Eight);
     encoder.set_compression(if compress {
         png::Compression::Fast

@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/carbonplot-core", "crates/carbonplot-py", "crates/carbonplot-qt-codec", "crates/carbonplot-plot", "tools/headless_2d"]
+members = ["crates/carbonplot-core", "crates/carbonplot-py", "crates/carbonplot-qt-codec", "crates/carbonplot-plot", "crates/carbonplot-web", "tools/headless_2d"]
 resolver = "2"
 
 [workspace.package]
@@ -7,3 +7,18 @@ edition = "2021"
 license = "MIT"
 repository = "https://github.com/aserdargl/CarbonPlot"
 rust-version = "1.95"
+
+# WebAssembly file. Optimizing for size saves a tenth and doubles the time of 3D charts.
+[profile.web]
+inherits = "release"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+
+# Python wheels. Slower to build than `release`, but a third smaller.
+[profile.wheel]
+inherits = "release"
+lto = "fat"
+codegen-units = 1
+strip = true

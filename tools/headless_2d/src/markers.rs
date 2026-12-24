@@ -1,7 +1,7 @@
 use serde::Deserialize;
 use tiny_skia::{Path, PathBuilder, Rect};
 
-#[derive(Clone, Copy, Default, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MarkerShape {
     #[default]
@@ -10,10 +10,15 @@ pub enum MarkerShape {
     Diamond,
     Triangle,
     Pentagon,
+    TriangleDown,
+    Hexagon,
+    Star,
+    Plus,
+    Cross,
 }
 
 /// Marker dimensions are logical pixels and colors are unpremultiplied RGBA.
-#[derive(Clone, Copy, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct MarkerStyle {
     pub shape: MarkerShape,
@@ -56,6 +61,48 @@ impl MarkerStyle {
             MarkerShape::Triangle => {
                 let r = r * 1.12;
                 polygon([[0.0, -r], [r * 0.95, r * 0.78], [-r * 0.95, r * 0.78]])
+            }
+            MarkerShape::TriangleDown => {
+                let r = r * 1.12;
+                polygon([[0.0, r], [-r * 0.95, -r * 0.78], [r * 0.95, -r * 0.78]])
+            }
+            MarkerShape::Hexagon => polygon((0..6).map(|index| {
+                let (sin, cos) = (std::f32::consts::FRAC_PI_3 * index as f32).sin_cos();
+                [r * cos, r * sin]
+            })),
+            MarkerShape::Star => polygon((0..10).map(|index| {
+                let radius = r * if index % 2 == 0 { 1.2 } else { 0.5 };
+                let angle = std::f32::consts::PI * (0.2 * index as f32 - 0.5);
+                [radius * angle.cos(), radius * angle.sin()]
+            })),
+            MarkerShape::Plus | MarkerShape::Cross => {
+                let half = r * 0.24;
+                let arms = [
+                    [half, r],
+                    [half, half],
+                    [r, half],
+                    [r, -half],
+                    [half, -half],
+                    [half, -r],
+                    [-half, -r],
+                    [-half, -half],
+                    [-r, -half],
+                    [-r, half],
+                    [-half, half],
+                    [-half, r],
+                ];
+                let turn = if matches!(self.shape, MarkerShape::Cross) {
+                    std::f32::consts::FRAC_1_SQRT_2
+                } else {
+                    0.0
+                };
+                polygon(arms.map(|[x, y]| {
+                    if turn == 0.0 {
+                        [x, y]
+                    } else {
+                        [turn * (x - y), turn * (x + y)]
+                    }
+                }))
             }
             MarkerShape::Pentagon => polygon((0..5).map(|index| {
                 let angle = (-90.0_f64 + f64::from(index) * 72.0).to_radians();

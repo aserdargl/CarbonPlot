@@ -1,0 +1,17 @@
+[package]
+name = "carbonplot-web"
+version = "0.3.0"
+description = "CarbonPlot charts in the browser"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+bench = false
+
+[dependencies]
+carbonplot-headless-2d = { path = "../../tools/headless_2d" }
+serde_json = "1"

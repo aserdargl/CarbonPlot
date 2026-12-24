@@ -10,10 +10,10 @@ The blue and orange curves start at the same displacement. After two seconds, th
 
 ## Use the library in a Rust project
 
-Start with a current stable Rust toolchain. The core runs without Python, Qt or a Datenburg installation. Version 0.2.0 is distributed through GitHub. In a Cargo project, add the tagged dependency and the JSON helper used in this example.
+Start with a current stable Rust toolchain. The core runs without Python, Qt or a Datenburg installation. Version 0.3.0 is distributed through GitHub. In a Cargo project, add the tagged dependency and the JSON helper used in this example.
 
 ```sh
-cargo add carbonplot-core --git https://github.com/aserdargl/CarbonPlot --tag v0.2.0
+cargo add carbonplot-core --git https://github.com/aserdargl/CarbonPlot --tag v0.3.0
 cargo add serde_json
 ```
 
@@ -45,7 +45,7 @@ The printed JSON has `supported: true`. Look at `result.main_scene` for the Cart
 
 Run `cargo run --locked -p carbonplot-core --example science`. The [typed example](crates/carbonplot-core/examples/science.rs) borrows X and Y slices for plotting and linear regression. Use `Chart::from_plot` in the renderer to draw the prepared data directly. Use `PlotRequest::snapshot` when you need JSON inspection records.
 
-Version 0.2.0 covers line, scatter, line with markers, bar and scatter with fit. The development checkout adds box, violin, histogram and mean charts, per-series colors, error bars, logarithmic axes and optional gaps for missing values. The [changelog](CHANGELOG.md) lists what is not released yet.
+The [changelog](CHANGELOG.md) lists what each version adds.
 
 See [architecture](ARCHITECTURE.md) for the optional unit catalog, NumPy path and migration notes. [Contributing](CONTRIBUTING.md) covers tests and examples.
 
@@ -60,31 +60,40 @@ See [architecture](ARCHITECTURE.md) for the optional unit catalog, NumPy path an
 | Display fields and surfaces | [paint](crates/carbonplot-core/src/paint) and [Scene3D](crates/carbonplot-core/src/scene3d/api.rs) | Heatmap cells, contour geometry, camera changes, raster frames and depth-aware picking |
 | Connect a spreadsheet | [workbook](crates/carbonplot-core/src/workbook) | Ranges, series bindings, sheet state and batch edits |
 
-## Render a figure without a window
+## Draw charts
 
-![Eight panels: lines with a gap, error bars on logarithmic axes, box, violin, mean with standard deviation, histogram, heatmap and contour](docs/gallery.png)
+![One small chart for each of the 63 examples, from lines and box plots to Smith charts and isosurfaces](docs/types.png)
 
-The separate [experimental 2D renderer](tools/headless_2d) draws XY, statistical, heatmap and contour charts directly from numeric columns and combines them on one page. The [gallery example](tools/headless_2d/examples/gallery.rs) produces the figure above. Supply a local TrueType font and an output directory. From the repository root run
-
-```sh
-cargo run --locked --manifest-path tools/headless_2d/Cargo.toml --example oscillations -- "/path/to/font.ttf" "./output"
-```
-
-Replace the font path with a real file, for example `C:/Windows/Fonts/arial.ttf` on Windows. The example writes `oscillations.png`, `oscillations.svg` and `oscillations.pdf`. Text in the vector files is stored as glyph outlines. The renderer covers a subset of the core's chart types.
-
-## Draw from Python
-
-The [carbonplot package](crates/carbonplot-plot) is in the development checkout and has no published wheel yet. With a Rust toolchain installed, build it from the repository root.
-
-```sh
-python -m pip install ./crates/carbonplot-plot
-```
+The [renderer](tools/headless_2d) draws more than 60 kinds of charts as PNG, SVG and PDF. Python, the browser and the command line use the same engine. The [gallery](examples/gallery.py) has a short example of each chart above.
 
 ```python
 import carbonplot as cp
 
-cp.plot([0, 1, 2], [0, 1, 4], title="Squares").save("squares.png")
+fig = cp.Figure("Squares", x_label="x", theme="dark")
+fig.scatter([0, 1, 2], [0, 1, 4], name="data").line([0, 1, 2], [0, 1, 4], dash="dashed")
+fig.save("squares.pdf")
+fig.show()
 ```
+
+- **[Python package](crates/carbonplot-plot):** build it with `python -m pip install ./crates/carbonplot-plot`. NumPy is the only dependency.
+- **[Browser](crates/carbonplot-web):** interactive charts with zoom, linked axes and live data in 1.1 MB.
+- **Rust:** build a chart from [layers](tools/headless_2d/src/layer.rs) or with a function from [types](tools/headless_2d/src/types).
+- **Command line:** `cargo run -p carbonplot-headless-2d --example chart -- font.ttf chart.json chart.svg`
+
+### Speed
+
+Time to make a figure and its file on one Windows computer. Run `python tools/compare.py` to repeat it on yours.
+
+| Chart | Output | CarbonPlot | Matplotlib 3.10 |
+|---|---|---:|---:|
+| Line, 1,000 | PNG | 7 ms | 30 ms |
+| Line, 1,000,000 | PNG | 36 ms | 218 ms |
+| Line, 100,000 | SVG | 4 ms | 29 ms |
+| Scatter, 1,000 | PNG | 7 ms | 29 ms |
+| Scatter, 100,000 | PNG | 15 ms | 123 ms |
+| Scatter, 1,000,000 | PNG | 40 ms | 951 ms |
+| Scatter, 10,000 | PDF | 10 ms | 93 ms |
+| Heatmap, 1,000,000 | PNG | 46 ms | 92 ms |
 
 ## Integration and testing
 
@@ -101,4 +110,4 @@ cargo doc --locked -p carbonplot-core --no-deps
 
 ## License
 
-CarbonPlot is released under the [MIT License](LICENSE). The experimental renderer credits the FreeType Team for its glyph coverage algorithm. See the [renderer notes](tools/headless_2d/README.md) for attribution. Fonts are supplied by the caller.
+CarbonPlot is released under the [MIT License](LICENSE). The experimental renderer credits the FreeType Team for its glyph coverage algorithm. See the [renderer notes](tools/headless_2d/README.md) for attribution. The built-in font is a part of DejaVu Sans under [its own license](tools/headless_2d/assets/LICENSE_DEJAVU).

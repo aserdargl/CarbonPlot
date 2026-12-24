@@ -1,12 +1,13 @@
 //! Heatmap and contour layers over the shared chart frame.
-use crate::chart::{push_polygon, rect_bounds, FrameTarget};
+use crate::chart::{push_polygon, Colorbar, FrameTarget, Space};
+use crate::layer::{Layer, Mark, Pen};
+use crate::vector::StrokeStyle;
 use crate::{Chart, ChartOptions};
 use carbonplot_core::{
     field::{Contours, Field},
-    paint::mapped,
     Error,
 };
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
 use tiny_skia::{PathBuilder, Rect};
 
 const LINE: [u8; 4] = [255, 255, 255, 170];
@@ -52,22 +53,37 @@ impl Default for FieldOptions {
     }
 }
 
+#[derive(Clone, Debug)]
 enum Content {
     Cells {
         x: Vec<f64>,
         y: Vec<f64>,
         colors: Vec<Option<[u8; 3]>>,
+        values: Vec<f64>,
     },
     Bands(Contours),
 }
 
-pub(crate) struct FieldLayer {
+/// Colored cells or contour bands. Made by [`Layer::field`].
+#[derive(Clone, Debug)]
+pub struct FieldLayer {
     content: Content,
     stops: Vec<[u8; 3]>,
     limits: [f64; 2],
+    bounds: [f64; 4],
 }
 
-fn sample(stops: &[[u8; 3]], position: f64) -> [u8; 3] {
+/// Fine color bar steps for a continuous ramp.
+pub(crate) fn ramp_steps(stops: &[[u8; 3]]) -> Vec<([f64; 2], [u8; 4])> {
+    let step = |i: i32| {
+        let [from, to] = [i, i + 1].map(|v| f64::from(v) / 128.);
+        ([from, to], opaque(sample(stops, (from + to) / 2.)))
+    };
+    (0..128).map(step).collect()
+}
+
+/// Color at `position` from 0 to 1 along evenly spaced `stops`.
+pub fn sample(stops: &[[u8; 3]], position: f64) -> [u8; 3] {
     let scaled = position.clamp(0., 1.) * (stops.len() - 1) as f64;
     let index = (scaled as usize).min(stops.len().saturating_sub(2));
     let (a, b) = (stops[index], stops[(index + 1).min(stops.len() - 1)]);
@@ -90,6 +106,13 @@ impl<'a> Chart<'a> {
         options: &ChartOptions,
         style: &FieldOptions,
     ) -> Result<Self, &'static str> {
+        Self::from_layers([Layer::field(field, style)?], font, options)
+    }
+}
+
+impl Layer<'_> {
+    /// A heatmap or filled contours, drawn below other layers.
+    pub fn field(field: &Field<'_>, style: &FieldOptions) -> Result<Self, &'static str> {
         if style.colors.is_empty() {
             return Err("Expected at least one color");
         }
@@ -115,6 +138,7 @@ impl<'a> Chart<'a> {
                     x: field.x_edges.clone(),
                     y: field.y_edges.clone(),
                     colors: field.request.z.iter().map(color).collect(),
+                    values: field.request.z.to_vec(),
                 };
                 (field.cell_bounds(), cells)
             }
@@ -142,19 +166,41 @@ impl<'a> Chart<'a> {
             let padding = limits[0].abs().max(1.) * 0.05;
             limits = [limits[0] - padding, limits[1] + padding];
         }
-        let mut chart = Self::frame(bounds, font, options)?;
-        chart.field = Some(FieldLayer {
+        let field = FieldLayer {
             content,
             stops: style.colors.clone(),
             limits,
-        });
-        Ok(chart)
+            bounds,
+        };
+        Ok(Self::new(vec![Mark::Field(Arc::new(field))]).ordered(-10))
     }
 }
 
 impl FieldLayer {
-    pub(crate) fn limits(&self) -> [f64; 2] {
-        self.limits
+    /// Number and value of the heatmap cell that holds a position.
+    pub fn value_at(&self, [px, py]: [f64; 2]) -> Option<(usize, f64)> {
+        let Content::Cells { x, y, values, .. } = &self.content else {
+            return None;
+        };
+        let cell = |edges: &[f64], v: f64| {
+            let ascending = edges[0] <= edges[edges.len() - 1];
+            let after = edges.partition_point(|e| if ascending { *e <= v } else { *e >= v });
+            (after > 0 && after < edges.len()).then(|| after - 1)
+        };
+        let index = cell(y, py)? * (x.len() - 1) + cell(x, px)?;
+        let value = *values.get(index)?;
+        value.is_finite().then_some((index, value))
+    }
+
+    pub(crate) fn bounds(&self) -> [f64; 4] {
+        self.bounds
+    }
+
+    pub(crate) fn colorbar(&self) -> Colorbar {
+        Colorbar {
+            limits: self.limits,
+            steps: self.steps(),
+        }
     }
 
     /// Color bar steps from low to high: start and end as fractions, and color.
@@ -164,9 +210,7 @@ impl FieldLayer {
             ([from, to], color)
         };
         match &self.content {
-            Content::Cells { .. } => (0..128)
-                .map(|i| step([f64::from(i) / 128., f64::from(i + 1) / 128.]))
-                .collect(),
+            Content::Cells { .. } => ramp_steps(&self.stops),
             Content::Bands(contours) if contours.bands.len() == 1 => vec![step([0., 1.])],
             Content::Bands(contours) => {
                 let [low, high] = self.limits;
@@ -180,15 +224,17 @@ impl FieldLayer {
     pub(crate) fn paint(
         &self,
         target: &mut FrameTarget,
-        plot: Rect,
-        domain: [f64; 4],
-        scale: f32,
-        antialias: bool,
+        space: &Space,
     ) -> Result<(), &'static str> {
-        let geometry = rect_bounds(plot);
+        let &Space {
+            plot,
+            scale,
+            antialias,
+            ..
+        } = space;
         match &self.content {
-            Content::Cells { x, y, colors } => {
-                paint_cells(target, plot, domain, scale, [x, y], colors);
+            Content::Cells { x, y, colors, .. } => {
+                paint_cells(target, space, [x, y], colors);
             }
             Content::Bands(contours) => {
                 for (polygons, (_, color)) in contours.bands.iter().zip(self.steps()) {
@@ -201,10 +247,8 @@ impl FieldLayer {
                         polygons
                     };
                     for polygon in polygons {
-                        let points: Vec<_> = polygon
-                            .iter()
-                            .map(|&[x, y]| mapped(x, y, domain, geometry))
-                            .collect();
+                        let points: Vec<_> =
+                            polygon.iter().map(|&[x, y]| space.place(x, y)).collect();
                         push_polygon(&mut path, &points);
                     }
                     let Some(path) = path.finish() else { continue };
@@ -212,36 +256,23 @@ impl FieldLayer {
                     // leave seams between them.
                     target.fill(&path, color, plot, scale, false);
                     if let FrameTarget::Vector(page) = target {
-                        page.stroke(path, color, 0.4, None, Some(plot));
+                        page.stroke(path, color, StrokeStyle::new(0.4), Some(plot));
                     }
                 }
                 for segments in &contours.lines {
                     let mut path = PathBuilder::new();
                     for segment in segments {
-                        let [a, b] =
-                            segment.map(|[x, y]| mapped(x, y, domain, geometry).map(|v| v as f32));
+                        let [a, b] = segment.map(|[x, y]| space.place(x, y).map(|v| v as f32));
                         path.move_to(a[0], a[1]);
                         path.line_to(b[0], b[1]);
                     }
                     if let Some(path) = path.finish() {
-                        target.stroke_path(path, LINE, 1.0, plot, scale, antialias);
+                        target.stroke_pen(path, &Pen::new(LINE, 1.0), plot, scale, antialias);
                     }
                 }
             }
         }
         Ok(())
-    }
-
-    pub(crate) fn paint_colorbar(&self, target: &mut FrameTarget, bar: Rect, scale: f32) {
-        for ([from, to], color) in self.steps() {
-            let height = (to - from) as f32 * bar.height();
-            let top = bar.bottom() - to as f32 * bar.height();
-            // Overlap the previous step to hide seams, but leave most of it.
-            let bottom = (top + height + height.min(1.)).min(bar.bottom());
-            if let Some(rect) = Rect::from_ltrb(bar.left(), top, bar.right(), bottom) {
-                target.fill(&PathBuilder::from_rect(rect), color, bar, scale, false);
-            }
-        }
     }
 }
 
@@ -304,14 +335,29 @@ fn dissolve(polygons: &[Vec<[f64; 2]>]) -> Vec<Vec<[f64; 2]>> {
 
 fn paint_cells(
     target: &mut FrameTarget,
-    plot: Rect,
-    domain: [f64; 4],
-    scale: f32,
+    space: &Space,
     [x, y]: [&[f64]; 2],
     colors: &[Option<[u8; 3]>],
 ) {
-    let geometry = rect_bounds(plot);
+    let &Space {
+        plot,
+        domain,
+        geometry,
+        scale,
+        ..
+    } = space;
     let columns = x.len() - 1;
+    // Edges below a logarithmic axis reach its edge.
+    let [x, y] = [(0, x), (1, y)].map(|(axis, edges)| {
+        let edges = edges.iter().map(|v| space.scales[axis].transform(*v));
+        edges.collect::<Vec<_>>()
+    });
+    let [x, y] = [&x[..], &y[..]];
+    let corner = |column: usize, row: usize| {
+        let x = x[column].max(domain[0] - 1e3 * (domain[1] - domain[0]));
+        let y = y[row].max(domain[2] - 1e3 * (domain[3] - domain[2]));
+        carbonplot_core::paint::mapped(x, y, domain, geometry)
+    };
     match target {
         FrameTarget::Raster(image) => {
             let [width, height] = [image.width(), image.height()];
@@ -356,12 +402,14 @@ fn paint_cells(
                 for run in line.chunk_by(|a, b| a == b) {
                     let end = start + run.len();
                     if let Some(color) = run[0] {
-                        let [l, b] = mapped(x[start], y[row], domain, geometry);
-                        let [r, t] = mapped(x[end], y[row + 1], domain, geometry);
+                        let [from, to] = [corner(start, row), corner(end, row + 1)];
+                        let [l, r] = [from[0].min(to[0]), from[0].max(to[0])];
+                        let [t, b] = [from[1].min(to[1]), from[1].max(to[1])];
                         // Later neighbors cover this overlap, which hides the
                         // seams of antialiasing viewers. Empty cells stay whole.
                         let filled = |cells: Option<&[Option<_>]>| {
-                            f32::from(cells.is_some_and(|c| c.iter().all(Option::is_some)))
+                            let whole = cells.is_some_and(|c| c.iter().all(Option::is_some));
+                            f32::from(whole && space.is_forward())
                         };
                         let next = filled(line.get(end..=end));
                         let above = (row + 1) * columns;

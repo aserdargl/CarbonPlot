@@ -1,5 +1,6 @@
 //! Legend placement. Automatic positions avoid the drawn data.
-use super::{rect_bounds, Chart, RetainedSeries};
+use super::{rect_bounds, Chart, RetainedSeries, Space};
+use crate::layer::{Layer, Mark};
 use carbonplot_core::{
     main_plot::{scaled_histogram_bar, SeriesGeometry},
     paint::mapped,
@@ -42,7 +43,10 @@ impl View {
         let [left, top, width, height] = self.geometry;
         let x = |pixel: f64| x0 + (pixel - left) / width * (x1 - x0);
         let y = |pixel: f64| y1 - (pixel - top) / height * (y1 - y0);
-        [x(l), x(r), y(b), y(t)]
+        // An inverted axis exchanges its sides.
+        let [xs, ys] = [[x(l), x(r)], [y(b), y(t)]];
+        let [x0, x1] = [xs[0].min(xs[1]), xs[0].max(xs[1])];
+        [x0, x1, ys[0].min(ys[1]), ys[0].max(ys[1])]
     }
 }
 
@@ -60,7 +64,10 @@ impl Chart<'_> {
             LegendPosition::TopLeft => [near, up],
             LegendPosition::BottomRight => [right, bottom],
             LegendPosition::BottomLeft => [near, bottom],
-            LegendPosition::OutsideRight => [left + width + INSET, top],
+            LegendPosition::OutsideRight => {
+                let edge = f64::from(self.options.width) - w - 14.;
+                [edge.max(left + width + INSET), top]
+            }
             LegendPosition::Auto => {
                 let middle = [left + (width - w) / 2., top + (height - h) / 2.];
                 let candidates = [
@@ -73,7 +80,11 @@ impl Chart<'_> {
                     [right, middle[1]],
                     [near, middle[1]],
                 ];
-                let view = View { domain, geometry };
+                let view = View {
+                    domain,
+                    geometry: self.geometry(plot),
+                };
+                let space = self.space(plot, domain, 1.);
                 let mut best = (f64::INFINITY, candidates[0]);
                 for [x, y] in candidates {
                     // A frame larger than the plot fits nowhere else.
@@ -86,7 +97,13 @@ impl Chart<'_> {
                         x + w + CLEARANCE,
                         y + h + CLEARANCE,
                     ];
-                    let covered = self.covered_area(&view, frame, best.0);
+                    let mut covered = self.covered_area(&view, frame, best.0);
+                    for layer in &self.layers {
+                        if covered < best.0 {
+                            let space = self.layer_space(layer, &space);
+                            cover_layer(layer, &space, frame, best.0, &mut covered);
+                        }
+                    }
                     if covered < best.0 {
                         best = (covered, [x, y]);
                     }
@@ -187,6 +204,102 @@ fn cover_samples(
             }
         }
     }
+}
+
+/// Add the approximate painted area of `layer` under `frame`.
+fn cover_layer(layer: &Layer<'_>, space: &Space, frame: Edges, limit: f64, area: &mut f64) {
+    let view = View {
+        domain: space.domain,
+        geometry: space.geometry,
+    };
+    let [l, t, r, b] = frame;
+    let inside = |[x, y]: [f64; 2], margin: f64| {
+        x > l - margin && x < r + margin && y > t - margin && y < b + margin
+    };
+    for mark in &layer.marks {
+        if *area >= limit {
+            return;
+        }
+        match mark {
+            Mark::Line { x, y, pen } => match space.display(x, y) {
+                Some([x, y]) => cover_line(&x, &y, pen.width, &view, frame, limit, area),
+                None => cover_line(x, y, pen.width, &view, frame, limit, area),
+            },
+            Mark::Markers { x, y, style, .. } => {
+                let radius = f64::from(style.diameter) / 2.;
+                let points = x.iter().zip(y.iter()).map(|(&x, &y)| space.place(x, y));
+                let hits = points.filter(|p| inside(*p, radius)).count();
+                *area += hits as f64 * 4. * radius * radius;
+            }
+            Mark::Segments { lines, pen, .. } => {
+                for line in lines {
+                    let [a, b] = line.map(|[x, y]| space.place(x, y));
+                    if a.iter().chain(&b).all(|v| v.is_finite()) {
+                        *area += f64::from(pen.width) * inside_length(a, b, frame);
+                    }
+                }
+            }
+            Mark::Errors { axis, bars, .. } => {
+                for &[across, low, high] in bars {
+                    let ends = [low, high].map(|v| {
+                        if *axis == 0 {
+                            space.place(v, across)
+                        } else {
+                            space.place(across, v)
+                        }
+                    });
+                    if ends.iter().flatten().all(|v| v.is_finite()) {
+                        *area += inside_length(ends[0], ends[1], frame);
+                    }
+                }
+            }
+            Mark::Polygons(polygons) => {
+                for ring in polygons.iter().flat_map(|p| &p.rings) {
+                    let ring: Vec<_> = ring.iter().map(|&[x, y]| space.place(x, y)).collect();
+                    *area += covered_by(&ring, frame);
+                }
+            }
+            Mark::Text(label)
+                if !label.fraction && inside(space.place(label.at[0], label.at[1]), 8.) =>
+            {
+                *area += 300.;
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Area of `frame` inside a closed ring, estimated at the centers of a grid.
+fn covered_by(ring: &[[f64; 2]], [l, t, r, b]: Edges) -> f64 {
+    const GRID: [usize; 2] = [12, 6];
+    let side = |axis: usize| crate::layer::range(ring.iter().map(|p| p[axis]));
+    let (Some([x0, x1]), Some([y0, y1])) = (side(0), side(1)) else {
+        return 0.;
+    };
+    if x1 <= l || x0 >= r || y1 <= t || y0 >= b {
+        return 0.;
+    }
+    let step = [(r - l) / GRID[0] as f64, (b - t) / GRID[1] as f64];
+    let mut hits = 0;
+    for row in 0..GRID[1] {
+        let y = t + (row as f64 + 0.5) * step[1];
+        for column in 0..GRID[0] {
+            let x = l + (column as f64 + 0.5) * step[0];
+            let mut odd = false;
+            let mut last = ring[ring.len() - 1];
+            for &point in ring {
+                if (point[1] > y) != (last[1] > y)
+                    && x < (last[0] - point[0]) * (y - point[1]) / (last[1] - point[1]) + point[0]
+                {
+                    odd = !odd;
+                }
+                last = point;
+            }
+            hits += usize::from(odd);
+        }
+    }
+    // A ring between the sample points still covers something.
+    (hits as f64 * step[0] * step[1]).max(1.)
 }
 
 fn cover_line(

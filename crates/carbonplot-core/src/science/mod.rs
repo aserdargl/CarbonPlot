@@ -4,7 +4,7 @@ mod groups;
 use groups::*;
 mod fits;
 use fits::*;
-pub use fits::{linear_fit, LinearFit};
+pub use fits::{curve_fit, linear_fit, CurveFit, FitModel, LinearFit};
 mod field;
 use field::*;
 #[cfg(test)]

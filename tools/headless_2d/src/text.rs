@@ -1,6 +1,7 @@
 use super::{
     glyph_coverage::{GlyphCoverage, Point},
-    premultiply,
+    markup, premultiply,
+    vector::TextLabel,
 };
 use rustybuzz::{shape, ttf_parser, Face, UnicodeBuffer};
 use skrifa::{
@@ -18,6 +19,15 @@ pub(super) struct Font<'a> {
     shaper: Face<'a>,
     outlines: OutlineGlyphCollection<'a>,
     hinting: RefCell<BTreeMap<u32, Option<HintingInstance>>>,
+    fallback: Vec<Font<'a>>,
+}
+
+/// A piece of a line in another size, height or font.
+struct Part {
+    /// Index of a fallback font, or `None` for the main one.
+    font: Option<usize>,
+    run: GlyphRun,
+    at: [f32; 2],
 }
 
 pub(super) struct GlyphRun {
@@ -25,6 +35,9 @@ pub(super) struct GlyphRun {
     width: f32,
     pixels: f32,
     hinted: bool,
+    /// Pieces of a composed line. `positions` is empty then.
+    parts: Vec<Part>,
+    text: String,
 }
 
 impl<'a> Font<'a> {
@@ -35,10 +48,23 @@ impl<'a> Font<'a> {
         transform: Transform,
     ) -> Option<Path> {
         let mut path = PathBuilder::new();
+        self.push_outlines(run, baseline, &mut path);
+        path.finish()?.transform(transform)
+    }
+
+    fn part_font(&self, part: &Part) -> &Self {
+        part.font.map_or(self, |index| &self.fallback[index])
+    }
+
+    fn push_outlines(&self, run: &GlyphRun, baseline: [f64; 2], path: &mut PathBuilder) {
+        for part in &run.parts {
+            let at = [0, 1].map(|i| baseline[i] + f64::from(part.at[i]));
+            self.part_font(part).push_outlines(&part.run, at, path);
+        }
         for &(glyph, x, y) in &run.positions {
             if let Some(glyph) = self.outlines.get(glyph) {
                 let mut pen = VectorPen {
-                    path: &mut path,
+                    path,
                     origin: [baseline[0] as f32 + x, baseline[1] as f32 + y],
                 };
                 let settings =
@@ -46,7 +72,25 @@ impl<'a> Font<'a> {
                 let _ = glyph.draw(settings, &mut pen);
             }
         }
-        path.finish()?.transform(transform)
+    }
+
+    pub fn add_fallback(&mut self, bytes: &'a [u8]) -> Result<(), &'static str> {
+        self.fallback.push(Font::parse(bytes)?);
+        Ok(())
+    }
+
+    fn covers(&self, character: char) -> bool {
+        character.is_control()
+            || character.is_whitespace()
+            || self.shaper.as_ref().glyph_index(character).is_some()
+    }
+
+    /// The main font when it has `character` or no other font does.
+    fn font_for(&self, character: char) -> Option<usize> {
+        if self.covers(character) {
+            return None;
+        }
+        self.fallback.iter().position(|font| font.covers(character))
     }
 
     pub fn parse(bytes: &'a [u8]) -> Result<Self, &'static str> {
@@ -56,6 +100,7 @@ impl<'a> Font<'a> {
             shaper,
             outlines: font.outline_glyphs(),
             hinting: RefCell::new(BTreeMap::new()),
+            fallback: Vec::new(),
         })
     }
 
@@ -133,6 +178,57 @@ impl<'a> Font<'a> {
     }
 
     fn shape_run(&self, text: &str, pixels: f32, hinted: bool) -> GlyphRun {
+        let spans = markup::parse(text);
+        if spans.is_none() && text.chars().all(|c| self.font_for(c).is_none()) {
+            return self.shape_plain(text, pixels, hinted);
+        }
+        let spans = spans.unwrap_or_else(|| vec![markup::Span::plain(text)]);
+        let mut run = GlyphRun {
+            positions: Vec::new(),
+            width: 0.0,
+            pixels,
+            hinted,
+            parts: Vec::new(),
+            text: String::new(),
+        };
+        // Start and end of the last script, so that another one can sit above it.
+        let mut script: Option<(f32, f32, bool)> = None;
+        for span in &spans {
+            let size = (pixels * span.size).max(1.0);
+            let raised = span.rise > 0.0;
+            let mut x = match script {
+                Some((start, _, up)) if span.rise != 0.0 && up != raised => start,
+                Some((_, end, _)) => end,
+                None => run.width,
+            };
+            let start = x;
+            let mut rest = &span.text[..];
+            while let Some(first) = rest.chars().next() {
+                let font = self.font_for(first);
+                let end = rest
+                    .char_indices()
+                    .find(|(_, c)| !c.is_whitespace() && self.font_for(*c) != font)
+                    .map_or(rest.len(), |(index, _)| index);
+                let owner = font.map_or(self, |index| &self.fallback[index]);
+                let piece = owner.shape_plain(&rest[..end], size, hinted);
+                let width = piece.width;
+                run.parts.push(Part {
+                    font,
+                    run: piece,
+                    at: [x, -span.rise * pixels],
+                });
+                x += width;
+                rest = &rest[end..];
+            }
+            run.text.push_str(&span.text);
+            let widest = script.map_or(x, |(_, end, _)| end.max(x)).max(run.width);
+            script = (span.rise != 0.0).then_some((start, widest, raised));
+            run.width = widest;
+        }
+        run
+    }
+
+    fn shape_plain(&self, text: &str, pixels: f32, hinted: bool) -> GlyphRun {
         let mut input = UnicodeBuffer::new();
         input.push_str(text);
         input.guess_segment_properties();
@@ -173,6 +269,8 @@ impl<'a> Font<'a> {
                 width: x,
                 pixels,
                 hinted,
+                parts: Vec::new(),
+                text: text.to_owned(),
             }
         })
     }
@@ -185,6 +283,11 @@ impl<'a> Font<'a> {
         color: [u8; 4],
         transform: Transform,
     ) {
+        for part in &run.parts {
+            let at = [0, 1].map(|i| baseline[i] + f64::from(part.at[i]));
+            self.part_font(part)
+                .paint(target, &part.run, at, color, transform);
+        }
         let preserve_hinting = run.hinted
             && transform.sx == transform.sy
             && transform.kx == -transform.ky
@@ -244,6 +347,24 @@ impl<'a> Font<'a> {
 impl GlyphRun {
     pub fn width(&self) -> f32 {
         self.width
+    }
+
+    /// Characters and placement for a vector page.
+    pub fn label(&self, baseline: [f64; 2], transform: Transform) -> TextLabel {
+        let mut ends = [
+            tiny_skia::Point::from_xy(baseline[0] as f32, baseline[1] as f32),
+            tiny_skia::Point::from_xy(baseline[0] as f32 + 1.0, baseline[1] as f32),
+        ];
+        transform.map_points(&mut ends);
+        let [dx, dy] = [ends[1].x - ends[0].x, ends[1].y - ends[0].y];
+        let scale = dx.hypot(dy).max(f32::MIN_POSITIVE);
+        TextLabel {
+            text: self.text.clone(),
+            at: [ends[0].x, ends[0].y],
+            along: [dx / scale, dy / scale],
+            size: self.pixels * scale,
+            width: self.width * scale,
+        }
     }
 }
 

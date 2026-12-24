@@ -9,7 +9,7 @@ jobs:
   rust:
     strategy:
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v6
@@ -18,7 +18,7 @@ jobs:
           components: rustfmt, clippy
       - run: cargo fmt --all -- --check
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
-      - run: cargo test --locked -p carbonplot-core -p carbonplot-qt-codec -p carbonplot-headless-2d
+      - run: cargo test --locked -p carbonplot-core -p carbonplot-qt-codec -p carbonplot-headless-2d -p carbonplot-web
       - run: cargo test --locked -p carbonplot-core --features unit-catalog catalog_temperature
       - run: cargo doc --locked --workspace --no-deps
         env:
@@ -29,6 +29,23 @@ jobs:
             cargo run --locked -p carbonplot-core --example "$example"
           done
       - run: cargo check --locked --manifest-path tools/headless_2d/Cargo.toml --examples
+
+  limits:
+    # Shared runners are slow, so the time limit only catches large losses.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - run: cargo run --locked --release -p carbonplot-headless-2d --example speed -- 150
+      - run: python tools/build_web.py
+      - run: |
+          pip install "maturin>=1.9,<2"
+          maturin build --locked --out dist --manifest-path crates/carbonplot-plot/Cargo.toml
+          size=$(stat -c %s dist/*.whl)
+          echo "The wheel has $size bytes"
+          test "$size" -lt 4000000
 
   msrv:
     runs-on: ubuntu-latest
@@ -54,12 +71,15 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - uses: dtolnay/rust-toolchain@stable
-      - run: python -m pip install pytest numpy "PyQt6==6.10.*" "maturin>=1.9,<2"
+        with:
+          targets: wasm32-unknown-unknown
+      - run: python -m pip install pytest numpy pandas "PyQt6==6.10.*" "maturin>=1.9,<2"
       - run: cargo build --locked -p carbonplot-py --features extension-module
       - run: |
           New-Item -ItemType Directory -Force $env:CARBONPLOT_PY_DIR
           Copy-Item target/debug/carbonplot_native.dll "$env:CARBONPLOT_PY_DIR/carbonplot_native.pyd"
       - run: |
+          python tools/build_web.py
           maturin build --locked --out target/wheels-ci --manifest-path crates/carbonplot-plot/Cargo.toml
           python -m pip install --no-index --find-links target/wheels-ci carbonplot
       # The frozen Datenburg reference DLL is local only.

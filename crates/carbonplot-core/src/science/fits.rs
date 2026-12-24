@@ -956,3 +956,104 @@ pub(super) fn compute_series_fits(
         .collect();
     (fits, notes)
 }
+
+/// Model of [`curve_fit`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub enum FitModel {
+    Linear,
+    Quadratic,
+    Cubic,
+    /// y = a e^(b x)
+    Exponential,
+    /// y = a x^b, for positive X.
+    Power,
+    /// Activation energy from a rate against a temperature axis.
+    Arrhenius(crate::units::KelvinAffine),
+    /// Sigmoid between two plateaus.
+    Boltzmann,
+}
+
+/// Result of [`curve_fit`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct CurveFit {
+    pub equation: String,
+    pub r2: f64,
+    pub rmse: f64,
+    /// Named parameters in alphabetical order.
+    pub params: Vec<(String, f64)>,
+    /// Samples along the fitted curve.
+    pub points: Vec<[f64; 2]>,
+}
+
+/// Fit `model` to the finite pairs of `x` and `y`. `log_x` spaces the samples
+/// of the curve evenly on a logarithmic axis.
+pub fn curve_fit(model: FitModel, x: &[f64], y: &[f64], log_x: bool) -> crate::Result<CurveFit> {
+    struct Fixed(crate::units::KelvinAffine);
+    impl crate::units::UnitResolver for Fixed {
+        fn temperature_affine(&self, _: &str) -> crate::Result<crate::units::KelvinAffine> {
+            Ok(self.0)
+        }
+    }
+    let fail = |text: &str| crate::Error::Analysis(text.into());
+    if x.len() != y.len() {
+        return Err(fail("Expected equally sized columns"));
+    }
+    let pairs = x.iter().zip(y).filter(|(x, y)| {
+        let placed = !log_x || **x > 0.0;
+        x.is_finite() && y.is_finite() && placed
+    });
+    let (x, y): (Vec<f64>, Vec<f64>) = pairs.unzip();
+    if x.is_empty() {
+        return Err(fail("Expected at least one finite pair"));
+    }
+    let fit = match model {
+        FitModel::Linear => fit_linear_series(&x, &y, log_x, false),
+        FitModel::Quadratic => fit_poly2_series(&x, &y, log_x, false),
+        FitModel::Cubic => fit_poly3_series(&x, &y, log_x, false),
+        FitModel::Exponential => fit_exponential_series(&x, &y, log_x, false),
+        FitModel::Power => fit_power_series(&x, &y, log_x, false),
+        FitModel::Arrhenius(affine) => {
+            fit_arrhenius_series(&Fixed(affine), &x, &y, "", log_x, false)
+        }
+        FitModel::Boltzmann => fit_boltzmann_series(&x, &y, log_x, false),
+    };
+    let fit = fit.map_err(crate::Error::Analysis)?;
+    let number = |value: &Value| value.as_f64().unwrap_or(f64::NAN);
+    let mut params: Vec<_> = fit["params"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter_map(|(name, value)| Some((name.clone(), value.as_f64()?)))
+        .collect();
+    params.sort_by(|a, b| a.0.cmp(&b.0));
+    let points = fit["points"].as_array().into_iter().flatten();
+    Ok(CurveFit {
+        equation: fit["equation"].as_str().unwrap_or_default().to_owned(),
+        r2: number(&fit["r2"]),
+        rmse: number(&fit["rmse"]),
+        params,
+        points: points.map(|p| [number(&p[0]), number(&p[1])]).collect(),
+    })
+}
+
+#[cfg(test)]
+mod curve_fit_tests {
+    use super::*;
+
+    #[test]
+    fn typed_fits_recover_parameters_and_skip_missing_pairs() {
+        let x: Vec<f64> = (1..30).map(|i| f64::from(i) / 3.0).collect();
+        let mut y: Vec<f64> = x.iter().map(|x| 2.0 * x.powf(1.5)).collect();
+        y[4] = f64::NAN;
+        let fit = curve_fit(FitModel::Power, &x, &y, false).unwrap();
+        assert!(fit.r2 > 0.999_999 && fit.points.len() > 10);
+        let value = |name: &str| fit.params.iter().find(|p| p.0 == name).unwrap().1;
+        assert!((value("a") - 2.0).abs() < 1e-6 && (value("b") - 1.5).abs() < 1e-6);
+        for model in [FitModel::Linear, FitModel::Quadratic, FitModel::Cubic] {
+            assert!(curve_fit(model, &x, &y, true).unwrap().r2 > 0.9);
+        }
+        assert!(curve_fit(FitModel::Linear, &[1.0], &[1.0], false).is_err());
+        assert!(curve_fit(FitModel::Linear, &[1.0], &[], false).is_err());
+    }
+}

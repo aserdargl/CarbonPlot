@@ -84,7 +84,7 @@ dependencies = [
 
 [[package]]
 name = "carbonplot-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "criterion",
  "proptest",
@@ -97,7 +97,7 @@ dependencies = [
 
 [[package]]
 name = "carbonplot-headless-2d"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "carbonplot-core",
  "criterion",
@@ -116,7 +116,7 @@ dependencies = [
 
 [[package]]
 name = "carbonplot-plot"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "carbonplot-core",
  "carbonplot-headless-2d",
@@ -126,7 +126,7 @@ dependencies = [
 
 [[package]]
 name = "carbonplot-py"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "carbonplot-core",
  "carbonplot-qt-codec",
@@ -138,9 +138,17 @@ dependencies = [
 
 [[package]]
 name = "carbonplot-qt-codec"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "carbonplot-core",
+ "serde_json",
+]
+
+[[package]]
+name = "carbonplot-web"
+version = "0.3.0"
+dependencies = [
+ "carbonplot-headless-2d",
  "serde_json",
 ]
 

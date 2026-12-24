@@ -3,7 +3,7 @@ import carbonplot_native as native
 
 def test_independent_metadata_matches_exports():
     assert native.carbonplot_abi_version() == 1
-    assert native.carbonplot_version() == "0.2.0"
+    assert native.carbonplot_version() == "0.3.0"
     capabilities = native.carbonplot_capabilities()
     assert len(capabilities) == len(set(capabilities)) == 9
     assert all(callable(getattr(native, name)) for name in capabilities)

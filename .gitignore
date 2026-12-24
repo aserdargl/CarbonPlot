@@ -8,3 +8,6 @@
 __pycache__/
 .pytest_cache/
 /tools/*/target/
+/crates/carbonplot-plot/python/carbonplot/web/
+*.pyd
+*.so

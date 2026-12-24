@@ -426,3 +426,8 @@ wheel manifestine girdiği için kendi kaynak yorumunu korur.
 | crates/carbonplot-qt-codec/src/lib.rs | rust/datenburg_accel/src/carbon_plot_paint.rs | 190-204 | `5ea3bb9cf0628819f64cd332a55a64646b4b41c6a742295b0acd5d9012461b2d` |
 | crates/carbonplot-qt-codec/src/lib.rs | rust/datenburg_accel/src/carbon_plot_paint.rs | 205-279 | `5ea3bb9cf0628819f64cd332a55a64646b4b41c6a742295b0acd5d9012461b2d` |
 | crates/carbonplot-qt-codec/src/lib.rs | rust/datenburg_accel/src/carbon_plot_paint.rs | 280-292 | `5ea3bb9cf0628819f64cd332a55a64646b4b41c6a742295b0acd5d9012461b2d` |
+
+## Renderer assets
+
+- `tools/headless_2d/assets/CarbonPlotSans.ttf` is a subset of DejaVu Sans. The license is in `LICENSE_DEJAVU`.
+- The color ramps in `ramps.rs` are short tables sampled from the Matplotlib maps of the same names. Viridis, plasma, inferno and magma are CC0, and cividis and coolwarm come from the publications of their authors.

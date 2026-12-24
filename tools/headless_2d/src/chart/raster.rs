@@ -240,6 +240,7 @@ pub(super) fn raster_legend_frame(
     target: &mut Pixmap,
     [x, y, width, height]: [f64; 4],
     scale: f64,
+    [background, border]: [[u8; 4]; 2],
 ) {
     let extent = [target.width() as i32, target.height() as i32];
     let [l, t, r, b] = [x, y, x + width, y + height];
@@ -288,7 +289,7 @@ pub(super) fn raster_legend_frame(
         clip,
         scale,
         0.0,
-        premultiply(LEGEND_BACKGROUND),
+        premultiply(background),
     );
     if scale <= 1.0 {
         let path = outline(0.0, false);
@@ -313,7 +314,7 @@ pub(super) fn raster_legend_frame(
             extent,
             0,
             false,
-            premultiply_with_opacity(LEGEND_BORDER, (scale * 256.0) as u16),
+            premultiply_with_opacity(border, (scale * 256.0) as u16),
             256,
             None,
         );
@@ -325,7 +326,7 @@ pub(super) fn raster_legend_frame(
             clip,
             scale,
             0.0,
-            premultiply(LEGEND_BORDER),
+            premultiply(border),
         );
     }
 }

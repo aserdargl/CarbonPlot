@@ -86,21 +86,20 @@ def test_invalid_input_is_reported_and_leaves_the_figure_unchanged(tmp_path):
         cp.plot([0, 1], [0, 1], font=tmp_path / "missing.ttf")
 
 
-def test_stub_matches_the_module():
+def test_stub_matches_the_native_module():
     import ast
     import inspect
     from pathlib import Path
 
-    stub = Path(__file__).parents[1] / "crates/carbonplot-plot/carbonplot.pyi"
-    tree = ast.parse(stub.read_text("utf-8"))
+    from carbonplot import _native
+
+    tree = ast.parse(Path(_native.__file__).with_name("_native.pyi").read_text("utf-8"))
     functions = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
-    assert set(functions) | {"Figure"} == {n for n in dir(cp) if not n.startswith("_")} - {"carbonplot"}
-    methods = next(n for n in tree.body if isinstance(n, ast.ClassDef)).body
-    pairs = [(getattr(cp, name), node) for name, node in functions.items()]
-    pairs += [(getattr(cp.Figure, n.name), n) for n in methods if isinstance(n, ast.FunctionDef)]
-    for member, node in pairs:
-        declared = [a.arg for a in node.args.args + node.args.kwonlyargs]
-        assert list(inspect.signature(member).parameters) == declared, node.name
+    constants = {n.target.id for n in tree.body if isinstance(n, ast.AnnAssign)}
+    assert set(functions) | constants == {n for n in dir(_native) if n == "__version__" or n[0] != "_"}
+    for name, node in functions.items():
+        declared = [a.arg for a in node.args.args]
+        assert list(inspect.signature(getattr(_native, name)).parameters) == declared, name
 
 
 def test_silent_losses_are_errors():

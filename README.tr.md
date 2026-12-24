@@ -10,10 +10,10 @@
 
 ## Bir Rust projesine ekleme
 
-Güncel kararlı Rust sürümünü kullanın. Çekirdek kütüphane Python, Qt veya Datenburg kurulumu gerektirmez. GitHub üzerinden dağıtılan 0.2.0 sürümünü ve örnekte kullanılan JSON yardımcısını Cargo projenize ekleyin.
+Güncel kararlı Rust sürümünü kullanın. Çekirdek kütüphane Python, Qt veya Datenburg kurulumu gerektirmez. GitHub üzerinden dağıtılan 0.3.0 sürümünü ve örnekte kullanılan JSON yardımcısını Cargo projenize ekleyin.
 
 ```sh
-cargo add carbonplot-core --git https://github.com/aserdargl/CarbonPlot --tag v0.2.0
+cargo add carbonplot-core --git https://github.com/aserdargl/CarbonPlot --tag v0.3.0
 cargo add serde_json
 ```
 
@@ -45,7 +45,7 @@ JSON çıktısında `supported` değeri `true` olur. Kartezyen grafik geometrisi
 
 Depo kökünde `cargo run --locked -p carbonplot-core --example science` komutunu çalıştırın. [Örnek](crates/carbonplot-core/examples/science.rs), X ve Y değerlerini `&[f64]` olarak alır. `Chart::from_plot` veriyi doğrudan çizer. Nokta ayrıntılarını JSON olarak almak için `PlotRequest::snapshot` kullanın.
 
-0.2.0 sürümü çizgi, nokta, işaretçili çizgi, çubuk ve doğru uydurmalı nokta grafiklerini kapsar. Geliştirme sürümü kutu, keman, histogram ve ortalama grafiklerini, seri başına rengi, hata çubuklarını, logaritmik eksenleri ve eksik değerlerde boşluk bırakmayı ekler. Henüz yayımlanmayan değişiklikler [değişiklik günlüğünde](CHANGELOG.md) listelenir.
+Her sürümde eklenenler [değişiklik günlüğünde](CHANGELOG.md) listelenir.
 
 İsteğe bağlı birim kataloğu ve NumPy desteği [mimari belgesinde](ARCHITECTURE.md), örnek ve test komutları [katkı rehberinde](CONTRIBUTING.md) yer alır.
 
@@ -60,31 +60,40 @@ Depo kökünde `cargo run --locked -p carbonplot-core --example science` komutun
 | Alanlar ve yüzeyler | [paint](crates/carbonplot-core/src/paint) ve [Scene3D](crates/carbonplot-core/src/scene3d/api.rs) | Isı haritaları, eş değer eğrileri, kamera hareketleri, piksel görüntüsü ve derinliğe göre seçim |
 | Çalışma kitapları | [workbook](crates/carbonplot-core/src/workbook) | Hücre aralıkları, veri serileri, sayfa durumu ve toplu düzenleme |
 
-## Pencere açmadan grafik üretme
+## Grafik çizme
 
-![Sekiz panel: boşluklu çizgiler, logaritmik eksenlerde hata çubukları, kutu, keman, ortalama ve standart sapma, histogram, ısı haritası ve kontur](docs/gallery.png)
+![63 örneğin her biri için küçük bir grafik: çizgi ve kutu grafiklerinden Smith abağına ve eş yüzeylere](docs/types.png)
 
-[Deneysel 2B çizim aracı](tools/headless_2d); XY, istatistik, ısı haritası ve kontur grafiklerini doğrudan sayısal sütunlardan çizer ve tek sayfada birleştirir. Yukarıdaki görseli [galeri örneği](tools/headless_2d/examples/gallery.rs) üretir. Depo kökünde aşağıdaki komutu çalıştırırken yazı tipi yolunu bilgisayarınızdaki bir TrueType dosyasıyla değiştirin. Windows’ta `C:/Windows/Fonts/arial.ttf` kullanabilirsiniz.
-
-```sh
-cargo run --locked --manifest-path tools/headless_2d/Cargo.toml --example oscillations -- "/path/to/font.ttf" "./output"
-```
-
-Örnek, çıktı klasörüne `oscillations.png`, `oscillations.svg` ve `oscillations.pdf` dosyalarını yazar. Vektör dosyalarında harfler eğrilerle temsil edilir. Bu araç çekirdekteki grafik türlerinin bir bölümünü destekler.
-
-## Python’dan çizim
-
-[carbonplot paketi](crates/carbonplot-plot) geliştirme sürümünde yer alır, hazır wheel dosyası henüz yayımlanmadı. Rust kuruluysa depo kökünden derleyebilirsiniz.
-
-```sh
-python -m pip install ./crates/carbonplot-plot
-```
+[Çizim motoru](tools/headless_2d) 60'tan fazla grafik türünü PNG, SVG ve PDF olarak çizer. Python, tarayıcı ve komut satırı aynı motoru kullanır. [Galeride](examples/gallery.py) yukarıdaki her grafiğin kısa bir örneği bulunur.
 
 ```python
 import carbonplot as cp
 
-cp.plot([0, 1, 2], [0, 1, 4], title="Kareler").save("kareler.png")
+fig = cp.Figure("Kareler", x_label="x", theme="dark")
+fig.scatter([0, 1, 2], [0, 1, 4], name="veri").line([0, 1, 2], [0, 1, 4], dash="dashed")
+fig.save("kareler.pdf")
+fig.show()
 ```
+
+- **[Python paketi](crates/carbonplot-plot):** `python -m pip install ./crates/carbonplot-plot` komutuyla derlenir. Tek bağımlılığı NumPy'dir.
+- **[Tarayıcı](crates/carbonplot-web):** Yakınlaştırma, bağlı eksenler ve canlı veri sunan etkileşimli grafikler 1,1 MB yer tutar.
+- **Rust:** Grafikler [katmanlardan](tools/headless_2d/src/layer.rs) veya [hazır türlerden](tools/headless_2d/src/types) oluşturulur.
+- **Komut satırı:** `cargo run -p carbonplot-headless-2d --example chart -- font.ttf grafik.json grafik.svg`
+
+### Hız
+
+Tablo, bir Windows bilgisayarda grafiği ve dosyasını oluşturma süresini gösterir. Kendi bilgisayarınızda ölçmek için `python tools/compare.py` komutunu çalıştırın.
+
+| Grafik | Çıktı | CarbonPlot | Matplotlib 3.10 |
+|---|---|---:|---:|
+| Çizgi, 1,000 | PNG | 7 ms | 30 ms |
+| Çizgi, 1,000,000 | PNG | 36 ms | 218 ms |
+| Çizgi, 100,000 | SVG | 4 ms | 29 ms |
+| Nokta, 1,000 | PNG | 7 ms | 29 ms |
+| Nokta, 100,000 | PNG | 15 ms | 123 ms |
+| Nokta, 1,000,000 | PNG | 40 ms | 951 ms |
+| Nokta, 10,000 | PDF | 10 ms | 93 ms |
+| Isı haritası, 1,000,000 | PNG | 46 ms | 92 ms |
 
 ## Entegrasyon ve testler
 
@@ -101,4 +110,4 @@ cargo doc --locked -p carbonplot-core --no-deps
 
 ## Lisans
 
-CarbonPlot [MIT lisansıyla](LICENSE) yayımlanır. Deneysel çizim aracının yazı karakterlerini işleyen algoritması FreeType ekibinin çalışmalarından yararlanır. Ayrıntılar [çizim aracı belgesinde](tools/headless_2d/README.md) bulunur. Yazı tipini kullanıcı sağlar.
+CarbonPlot [MIT lisansıyla](LICENSE) yayımlanır. Deneysel çizim aracının yazı karakterlerini işleyen algoritması FreeType ekibinin çalışmalarından yararlanır. Ayrıntılar [çizim aracı belgesinde](tools/headless_2d/README.md) bulunur. Yerleşik yazı tipi DejaVu Sans'ın bir bölümüdür ve [kendi lisansıyla](tools/headless_2d/assets/LICENSE_DEJAVU) dağıtılır.
