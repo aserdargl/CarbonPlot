@@ -25,7 +25,7 @@ fig.save("waves.png")
 | Three dimensions | `surface` `scatter3d` `line3d` `mesh3d` `bar3d` `isosurface` |
 | Notes | `text` `arrow` `hline` `vline` `hspan` `vspan` `inset` |
 
-`cp.bode`, `cp.joint` and `cp.grid` make pages of several charts. [examples/gallery.py](https://github.com/aserdargl/CarbonPlot/blob/master/examples/gallery.py) has a short example of every type.
+`cp.bode`, `cp.joint` and `cp.grid` make pages of several charts. [examples/gallery.py](https://github.com/aserdargl/CarbonPlot/blob/main/examples/gallery.py) has a short example of every type.
 
 ## Data
 
